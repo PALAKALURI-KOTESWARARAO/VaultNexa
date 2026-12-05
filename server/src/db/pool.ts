@@ -1,4 +1,7 @@
 import { PGlite } from '@electric-sql/pglite';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import pg from 'pg';
 
 export interface QueryResult<T = Record<string, unknown>> {
@@ -17,7 +20,26 @@ export interface DbPool extends DbQueryable {
 }
 
 function createPgliteAdapter(dataDir?: string): DbPool {
-  const client = dataDir ? new PGlite(dataDir) : new PGlite();
+  let resolvedDir = dataDir;
+  if (resolvedDir) {
+    // Keep local embedded Postgres data outside OneDrive/workspace sync locks when relative
+    resolvedDir = path.isAbsolute(resolvedDir)
+      ? resolvedDir
+      : path.join(os.tmpdir(), resolvedDir.replace(/^\.+[\\/]/, ''));
+    fs.mkdirSync(resolvedDir, { recursive: true });
+    for (const stale of ['postmaster.pid', '.s.PGSQL.5432.lock.out', '.s.PGSQL.5432.lock']) {
+      const stalePath = path.join(resolvedDir, stale);
+      if (fs.existsSync(stalePath)) {
+        try {
+          fs.unlinkSync(stalePath);
+        } catch {
+          // Ignore if another process genuinely holds lock
+        }
+      }
+    }
+  }
+
+  const client = resolvedDir ? new PGlite(resolvedDir) : new PGlite();
 
   const wrap = (runner: {
     query: <T>(sql: string, params?: unknown[]) => Promise<{ rows: T[]; affectedRows?: number }>;
