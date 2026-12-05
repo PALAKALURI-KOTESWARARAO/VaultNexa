@@ -909,12 +909,12 @@ select:focus {
 }
 
 .table th {
-  color: var(--muted);
+  color: var(--text-secondary);
   font-size: 0.75rem;
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.05em;
-  background: var(--bg);
+  background: #f3f7fe;
 }
 
 .table tbody tr:hover {
@@ -1522,7 +1522,50 @@ select:focus {
   transition: width 0.15s ease;
 }
 
-/* ---------- KPI Summary Cards, Toolbars & Footer ---------- */
+/* ---------- Dashboard Hero, KPI Color Accents, Toolbars & Footer ---------- */
+
+.dashboard-hero {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1.25rem;
+  flex-wrap: wrap;
+  padding: 1.35rem 1.5rem;
+  border-radius: 16px;
+  border: 1px solid #d7e5fb;
+  background:
+    radial-gradient(circle at top left, rgba(37, 99, 235, 0.09), transparent 52%),
+    linear-gradient(135deg, rgba(239, 246, 255, 0.92) 0%, rgba(255, 255, 255, 0.95) 55%, rgba(240, 253, 250, 0.92) 100%);
+  box-shadow: var(--shadow-sm);
+}
+
+.dashboard-hero-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.hero-kicker {
+  align-self: flex-start;
+  padding: 0.2rem 0.62rem;
+  border-radius: 999px;
+  font-size: 0.7rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--primary);
+  background: #ffffff;
+  border: 1px solid var(--primary-border);
+  margin-bottom: 0.2rem;
+}
+
+.card-accent-sapphire {
+  border-top: 3px solid var(--primary);
+}
+
+.card-accent-teal {
+  border-top: 3px solid #0d9488;
+}
 
 .kpi-grid {
   display: grid;
@@ -1549,14 +1592,35 @@ select:focus {
 }
 
 .kpi-card {
-  background: var(--surface);
+  background: rgba(255, 255, 255, 0.95);
   border: 1px solid var(--border);
+  border-top: 3px solid var(--primary);
   border-radius: var(--radius);
   padding: 1rem 1.15rem;
   box-shadow: var(--shadow-sm);
   display: flex;
   flex-direction: column;
   gap: 0.25rem;
+}
+
+.kpi-sapphire {
+  border-top-color: #2563eb;
+  background: linear-gradient(180deg, rgba(239, 246, 255, 0.7) 0%, rgba(255, 255, 255, 0.98) 100%);
+}
+
+.kpi-teal {
+  border-top-color: #0d9488;
+  background: linear-gradient(180deg, rgba(240, 253, 250, 0.75) 0%, rgba(255, 255, 255, 0.98) 100%);
+}
+
+.kpi-indigo {
+  border-top-color: #4f46e5;
+  background: linear-gradient(180deg, rgba(238, 242, 255, 0.7) 0%, rgba(255, 255, 255, 0.98) 100%);
+}
+
+.kpi-sky {
+  border-top-color: #0284c7;
+  background: linear-gradient(180deg, rgba(240, 249, 255, 0.75) 0%, rgba(255, 255, 255, 0.98) 100%);
 }
 
 .kpi-label {

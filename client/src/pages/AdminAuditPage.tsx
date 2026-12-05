@@ -70,8 +70,9 @@ export function AdminAuditPage() {
 
   return (
     <div className="container stack-lg">
-      <div className="page-intro">
-        <div>
+      <div className="dashboard-hero">
+        <div className="dashboard-hero-copy">
+          <span className="hero-kicker">Administrator Governance</span>
           <h1 className="page-title">Global Security Audit Trail</h1>
           <p className="muted small">
             System-wide append-only ledger across all users, sessions, and documents.
@@ -88,21 +89,21 @@ export function AdminAuditPage() {
       </div>
 
       <div className="kpi-grid kpi-grid-4">
-        <div className="kpi-card">
+        <div className="kpi-card kpi-sapphire">
           <span className="kpi-label">Total Ledger Entries</span>
           <strong className="kpi-value">{verification?.totalEntries ?? logs.length}</strong>
         </div>
-        <div className="kpi-card">
+        <div className="kpi-card kpi-teal">
           <span className="kpi-label">Chain Verification</span>
           <strong className={`kpi-value ${verification?.valid ? 'text-teal' : ''}`}>
             {verification ? (verification.valid ? 'Verified' : 'Tamper Alert') : '—'}
           </strong>
         </div>
-        <div className="kpi-card">
+        <div className="kpi-card kpi-indigo">
           <span className="kpi-label">Revocations</span>
           <strong className="kpi-value">{revocations}</strong>
         </div>
-        <div className="kpi-card">
+        <div className="kpi-card kpi-sky">
           <span className="kpi-label">Failed Logins</span>
           <strong className="kpi-value">{failedLogins}</strong>
         </div>

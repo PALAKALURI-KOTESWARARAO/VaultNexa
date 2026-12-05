@@ -56,8 +56,9 @@ export function OwnerAuditPage() {
 
   return (
     <div className="container stack-lg">
-      <div className="page-intro">
-        <div>
+      <div className="dashboard-hero">
+        <div className="dashboard-hero-copy">
+          <span className="hero-kicker">Tamper-Evident Ledger</span>
           <h1 className="page-title">My Document Audit Trail</h1>
           <p className="muted small">
             Append-only, hash-chained history of every action across documents you own.
@@ -74,15 +75,15 @@ export function OwnerAuditPage() {
       </div>
 
       <div className="kpi-grid">
-        <div className="kpi-card">
+        <div className="kpi-card kpi-sapphire">
           <span className="kpi-label">Events on Your Docs</span>
           <strong className="kpi-value">{logs.length}</strong>
         </div>
-        <div className="kpi-card">
+        <div className="kpi-card kpi-indigo">
           <span className="kpi-label">Tracked Documents</span>
           <strong className="kpi-value">{uniqueDocs}</strong>
         </div>
-        <div className="kpi-card">
+        <div className="kpi-card kpi-teal">
           <span className="kpi-label">Ledger Integrity</span>
           <strong className={`kpi-value ${verification?.valid ? 'text-teal' : ''}`}>
             {verification ? (verification.valid ? 'Verified' : 'Alert') : '—'}

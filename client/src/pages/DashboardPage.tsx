@@ -157,8 +157,9 @@ export function DashboardPage() {
 
   return (
     <div className="container stack-lg">
-      <div className="page-intro">
-        <div>
+      <div className="dashboard-hero">
+        <div className="dashboard-hero-copy">
+          <span className="hero-kicker">VaultNexa Workspace</span>
           <h1 className="page-title">Document Vault</h1>
           <p className="muted small">
             Upload private files, share with scoped permissions, exchange messages, and inspect server-verified trails.
@@ -170,19 +171,19 @@ export function DashboardPage() {
       </div>
 
       <div className="kpi-grid kpi-grid-4">
-        <div className="kpi-card">
+        <div className="kpi-card kpi-sapphire">
           <span className="kpi-label">Owned Documents</span>
           <strong className="kpi-value">{owned.length}</strong>
         </div>
-        <div className="kpi-card">
+        <div className="kpi-card kpi-teal">
           <span className="kpi-label">Shared With Me</span>
           <strong className="kpi-value">{shared.length}</strong>
         </div>
-        <div className="kpi-card">
+        <div className="kpi-card kpi-indigo">
           <span className="kpi-label">Active Shares Granted</span>
           <strong className="kpi-value">{totalSharesGranted}</strong>
         </div>
-        <div className="kpi-card">
+        <div className="kpi-card kpi-sky">
           <span className="kpi-label">Vault Messages</span>
           <strong className="kpi-value">{totalMessages}</strong>
         </div>
@@ -298,10 +299,10 @@ export function DashboardPage() {
       </div>
 
       {tab !== 'shared' && (
-      <section className="card">
+      <section className="card card-accent-sapphire">
         <div className="card-header">
           <h2>My Documents ({filteredOwned.length})</h2>
-          <span className="muted small">Documents you own</span>
+          <span className="badge badge-owner">Private by default</span>
         </div>
 
         {loading ? (
@@ -379,10 +380,10 @@ export function DashboardPage() {
       )}
 
       {tab !== 'owned' && (
-      <section className="card">
+      <section className="card card-accent-teal">
         <div className="card-header">
           <h2>Shared With Me ({filteredShared.length})</h2>
-          <span className="muted small">Access enforced live on the server</span>
+          <span className="badge badge-download">Server-enforced permissions</span>
         </div>
 
         {loading ? (
