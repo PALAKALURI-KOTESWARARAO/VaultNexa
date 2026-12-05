@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
   api,
@@ -7,10 +7,17 @@ import {
   type AuditVerification,
   type DocumentItem,
   type DocumentShare,
-  type SharePermission,
 } from '../api/client';
 import { AuditTable } from '../components/AuditTable';
+import { DocumentMessages } from '../components/DocumentMessages';
 import { DocumentPreview } from '../components/DocumentPreview';
+import { QuickSharePanel } from '../components/QuickSharePanel';
+
+function formatBytes(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+}
 
 export function DocumentPage() {
   const { id } = useParams<{ id: string }>();
@@ -25,10 +32,6 @@ export function DocumentPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [actionMsg, setActionMsg] = useState<string | null>(null);
-
-  const [shareEmail, setShareEmail] = useState('');
-  const [sharePermission, setSharePermission] = useState<SharePermission>('view');
-  const [sharing, setSharing] = useState(false);
 
   const loadMetadataAndAudit = useCallback(async () => {
     if (!id) return;
@@ -67,42 +70,6 @@ export function DocumentPage() {
     }
   }, [id, canManage]);
 
-  async function handleShare(e: FormEvent) {
-    e.preventDefault();
-    if (!id) return;
-    setError(null);
-    setActionMsg(null);
-    setSharing(true);
-    try {
-      const res = await api.shareDocument(id, {
-        email: shareEmail,
-        permission: sharePermission,
-      });
-      setShareEmail('');
-      setActionMsg(
-        `Granted ${res.share.permission} access to ${res.share.sharedWithEmail}.`
-      );
-      await loadMetadataAndAudit();
-    } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Failed to share document');
-    } finally {
-      setSharing(false);
-    }
-  }
-
-  async function handleRevoke(targetUserId: string, email: string) {
-    if (!id) return;
-    setError(null);
-    setActionMsg(null);
-    try {
-      await api.revokeShare(id, targetUserId);
-      setActionMsg(`Revoked access for ${email}. Effective immediately.`);
-      await loadMetadataAndAudit();
-    } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Failed to revoke access');
-    }
-  }
-
   async function handleDelete() {
     if (!id || !doc) return;
     if (!window.confirm(`Permanently delete "${doc.title}"? Audit records will be preserved.`)) {
@@ -116,16 +83,10 @@ export function DocumentPage() {
     }
   }
 
-  function copyShareLink(shareToken: string) {
-    const link = `${window.location.origin}/shared/${shareToken}`;
-    void navigator.clipboard.writeText(link);
-    setActionMsg(`Copied share link (${link}). Note: only works for the granted user while unrevoked.`);
-  }
-
   if (loading) {
     return (
       <div className="container">
-        <div className="card">Loading document…</div>
+        <div className="card">Loading document workspace…</div>
       </div>
     );
   }
@@ -144,27 +105,38 @@ export function DocumentPage() {
   if (!doc) return null;
 
   const canDownload = doc.myPermission === 'owner' || doc.myPermission === 'download';
-  const canViewContent = doc.myPermission === 'owner' || doc.myPermission === 'view' || doc.myPermission === 'download';
+  const canViewContent =
+    doc.myPermission === 'owner' ||
+    doc.myPermission === 'view' ||
+    doc.myPermission === 'download';
 
   return (
     <div className="container stack-lg">
       <div className="breadcrumb">
-        <Link to="/">&larr; Back to My Documents</Link>
+        <Link to="/">&larr; Back to Document Vault</Link>
       </div>
 
       {error && <div className="alert alert-error">{error}</div>}
       {actionMsg && <div className="alert alert-success">{actionMsg}</div>}
 
-      <section className="card">
-        <div className="doc-header">
-          <div>
-            <h1>{doc.title}</h1>
-            <p className="muted small">
-              File: <span className="mono">{doc.originalFilename}</span> &middot;{' '}
-              {doc.mimeType} &middot; {doc.sizeBytes.toLocaleString()} bytes &middot; Owner:{' '}
-              {doc.ownerEmail}
-            </p>
-            <p className="muted small mono">SHA-256: {doc.sha256Hash}</p>
+      <section className="card doc-hero-card">
+        <div className="doc-header-clean">
+          <div className="doc-title-group">
+            <div className="doc-type-chip">{doc.mimeType}</div>
+            <div>
+              <h1>{doc.title}</h1>
+              <div className="doc-meta-row">
+                <span className="mono small">{doc.originalFilename}</span>
+                <span>&middot;</span>
+                <span>{formatBytes(doc.sizeBytes)}</span>
+                <span>&middot;</span>
+                <span>Owner: {doc.ownerName} ({doc.ownerEmail})</span>
+                <span>&middot;</span>
+                <span className="mono small" title={doc.sha256Hash}>
+                  SHA-256: {doc.sha256Hash.slice(0, 12)}…
+                </span>
+              </div>
+            </div>
           </div>
 
           <div className="doc-actions">
@@ -177,7 +149,11 @@ export function DocumentPage() {
                     : 'badge-view'
               }`}
             >
-              Permission: {doc.myPermission}
+              {doc.myPermission === 'owner'
+                ? 'Owner'
+                : doc.myPermission === 'download'
+                  ? 'View & Download'
+                  : 'View Only'}
             </span>
 
             {canDownload && (
@@ -192,125 +168,85 @@ export function DocumentPage() {
 
             {canManage && (
               <button type="button" className="btn btn-danger" onClick={handleDelete}>
-                Delete Document
+                Delete
               </button>
             )}
           </div>
         </div>
-
-        {canViewContent && (
-          <div className="preview-container">
-            <DocumentPreview
-              viewUrl={`/api/documents/${doc.id}/view`}
-              mimeType={doc.mimeType}
-              title={doc.title}
-              onAccessError={(_status, msg) => setError(msg)}
-            />
-          </div>
-        )}
       </section>
 
-      {canManage && (
-        <section className="card stack-md">
-          <div className="card-header">
-            <h2>Share &amp; Access Control</h2>
-            <span className="muted small">Only the owner or admin can grant or revoke access</span>
-          </div>
-
-          <form onSubmit={handleShare} className="share-form">
-            <input
-              type="email"
-              required
-              placeholder="Colleague email address"
-              value={shareEmail}
-              onChange={(e) => setShareEmail(e.target.value)}
-            />
-            <select
-              value={sharePermission}
-              onChange={(e) => setSharePermission(e.target.value as SharePermission)}
-            >
-              <option value="view">View only (no download)</option>
-              <option value="download">View &amp; Download</option>
-            </select>
-            <button type="submit" className="btn btn-primary" disabled={sharing}>
-              {sharing ? 'Sharing…' : 'Grant Access'}
-            </button>
-          </form>
-
-          {shares.length === 0 ? (
-            <p className="empty-state">
-              This document is private. No colleagues currently have access.
-            </p>
-          ) : (
-            <div className="table-wrap">
-              <table className="table">
-                <thead>
-                  <tr>
-                    <th>Colleague</th>
-                    <th>Permission</th>
-                    <th>Granted</th>
-                    <th className="actions-col">Actions</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {shares.map((s) => (
-                    <tr key={s.id}>
-                      <td>
-                        <strong>{s.sharedWithName}</strong>{' '}
-                        <span className="muted small">({s.sharedWithEmail})</span>
-                      </td>
-                      <td>
-                        <span
-                          className={`badge ${
-                            s.permission === 'download' ? 'badge-download' : 'badge-view'
-                          }`}
-                        >
-                          {s.permission}
-                        </span>
-                      </td>
-                      <td className="mono small">
-                        {new Date(s.createdAt).toLocaleString()}
-                      </td>
-                      <td className="actions-cell">
-                        <button
-                          type="button"
-                          className="btn btn-sm btn-secondary"
-                          onClick={() => copyShareLink(s.shareToken)}
-                        >
-                          Copy Share Link
-                        </button>
-                        <button
-                          type="button"
-                          className="btn btn-sm btn-danger"
-                          onClick={() => handleRevoke(s.sharedWithUserId, s.sharedWithEmail)}
-                        >
-                          Revoke Immediately
-                        </button>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+      <div className="workspace-grid">
+        <div className="workspace-main stack-lg">
+          {canViewContent && (
+            <section className="card reader-card">
+              <div className="card-header">
+                <div>
+                  <h2>Document Reader</h2>
+                  <p className="muted small">
+                    Served with <code>no-store</code> cache control and sandboxed isolation.
+                  </p>
+                </div>
+              </div>
+              <DocumentPreview
+                viewUrl={`/api/documents/${doc.id}/view`}
+                mimeType={doc.mimeType}
+                title={doc.title}
+                onAccessError={(_status, msg) => setError(msg)}
+              />
+            </section>
           )}
-        </section>
-      )}
 
-      {canManage && (
-        <section className="card stack-md">
-          <div className="card-header">
-            <h2>Document Audit Trail</h2>
-            <button
-              type="button"
-              className="btn btn-sm btn-secondary"
-              onClick={() => void refreshAudit()}
-            >
-              Refresh Trail
-            </button>
-          </div>
-          <AuditTable logs={auditLogs} verification={verification} />
-        </section>
-      )}
+          {canManage && (
+            <section className="card stack-md">
+              <div className="card-header">
+                <h2>Document Audit Trail</h2>
+                <button
+                  type="button"
+                  className="btn btn-sm btn-secondary"
+                  onClick={() => void refreshAudit()}
+                >
+                  Refresh Trail
+                </button>
+              </div>
+              <AuditTable logs={auditLogs} verification={verification} />
+            </section>
+          )}
+        </div>
+
+        <aside className="workspace-sidebar stack-lg">
+          {canManage && (
+            <section className="card stack-md">
+              <div className="card-header">
+                <div>
+                  <h2>Fast Sharing &amp; Access</h2>
+                  <p className="muted small">
+                    Grant, switch permissions, copy link, or revoke immediately.
+                  </p>
+                </div>
+              </div>
+              <QuickSharePanel
+                documentId={doc.id}
+                shares={shares}
+                onUpdated={loadMetadataAndAudit}
+                onStatus={(msg) => {
+                  setError(null);
+                  setActionMsg(msg);
+                }}
+                onError={(msg) => {
+                  setActionMsg(null);
+                  setError(msg);
+                }}
+              />
+            </section>
+          )}
+
+          {canViewContent && (
+            <section className="card">
+              <DocumentMessages documentId={doc.id} />
+            </section>
+          )}
+        </aside>
+      </div>
     </div>
   );
 }

@@ -20,8 +20,21 @@ export interface DocumentSummary {
   sha256Hash: string;
   createdAt: string;
   activeShareCount?: number;
+  messageCount?: number;
   myPermission: 'owner' | SharePermission;
   shareToken?: string;
+}
+
+export interface DocumentMessageInfo {
+  seq: string;
+  id: string;
+  documentId: string;
+  senderId: string;
+  senderName: string;
+  senderEmail: string;
+  isOwner: boolean;
+  body: string;
+  createdAt: string;
 }
 
 export interface DocumentShareInfo {
@@ -68,7 +81,7 @@ export interface ResolvedAccess {
 function toDocumentSummary(
   row: DocumentRow,
   myPermission: 'owner' | SharePermission,
-  extra?: { activeShareCount?: number; shareToken?: string }
+  extra?: { activeShareCount?: number; messageCount?: number; shareToken?: string }
 ): DocumentSummary {
   return {
     id: row.id,
@@ -87,6 +100,9 @@ function toDocumentSummary(
     myPermission,
     ...(extra?.activeShareCount !== undefined
       ? { activeShareCount: Number(extra.activeShareCount) }
+      : {}),
+    ...(extra?.messageCount !== undefined
+      ? { messageCount: Number(extra.messageCount) }
       : {}),
     ...(extra?.shareToken ? { shareToken: extra.shareToken } : {}),
   };
@@ -226,23 +242,32 @@ export async function listOwnedDocuments(
   db: DbPool,
   ownerId: string
 ): Promise<DocumentSummary[]> {
-  const result = await db.query<DocumentRow & { active_share_count: string }>(
+  const result = await db.query<
+    DocumentRow & { active_share_count: string; message_count: string }
+  >(
     `SELECT d.id, d.owner_id, u.email AS owner_email, u.name AS owner_name,
             d.title, d.original_filename, d.mime_type, d.size_bytes,
             d.sha256_hash, d.created_at, d.deleted_at,
-            COUNT(s.id)::text AS active_share_count
+            (
+              SELECT COUNT(*)::text FROM document_shares s
+              WHERE s.document_id = d.id AND s.revoked_at IS NULL
+            ) AS active_share_count,
+            (
+              SELECT COUNT(*)::text FROM document_messages m
+              WHERE m.document_id = d.id
+            ) AS message_count
      FROM documents d
      INNER JOIN users u ON u.id = d.owner_id
-     LEFT JOIN document_shares s
-       ON s.document_id = d.id AND s.revoked_at IS NULL
      WHERE d.owner_id = $1 AND d.deleted_at IS NULL
-     GROUP BY d.id, u.email, u.name
      ORDER BY d.created_at DESC`,
     [ownerId]
   );
 
   return result.rows.map((r) =>
-    toDocumentSummary(r, 'owner', { activeShareCount: Number(r.active_share_count) })
+    toDocumentSummary(r, 'owner', {
+      activeShareCount: Number(r.active_share_count),
+      messageCount: Number(r.message_count),
+    })
   );
 }
 
@@ -251,12 +276,16 @@ export async function listSharedDocuments(
   userId: string
 ): Promise<DocumentSummary[]> {
   const result = await db.query<
-    DocumentRow & { permission: SharePermission; share_token: string }
+    DocumentRow & { permission: SharePermission; share_token: string; message_count: string }
   >(
     `SELECT d.id, d.owner_id, u.email AS owner_email, u.name AS owner_name,
             d.title, d.original_filename, d.mime_type, d.size_bytes,
             d.sha256_hash, d.created_at, d.deleted_at,
-            s.permission, s.share_token
+            s.permission, s.share_token,
+            (
+              SELECT COUNT(*)::text FROM document_messages m
+              WHERE m.document_id = d.id
+            ) AS message_count
      FROM document_shares s
      INNER JOIN documents d ON d.id = s.document_id
      INNER JOIN users u ON u.id = d.owner_id
@@ -268,7 +297,10 @@ export async function listSharedDocuments(
   );
 
   return result.rows.map((r) =>
-    toDocumentSummary(r, r.permission, { shareToken: r.share_token })
+    toDocumentSummary(r, r.permission, {
+      shareToken: r.share_token,
+      messageCount: Number(r.message_count),
+    })
   );
 }
 
@@ -656,5 +688,131 @@ export async function deleteDocument(
       documentId: access.doc.id,
       documentTitle: access.doc.title,
     });
+  });
+}
+
+export async function listDocumentMessages(
+  db: DbPool,
+  actor: PublicUser,
+  documentId: string,
+  options?: { limit?: number; beforeSeq?: string }
+): Promise<{ messages: DocumentMessageInfo[]; hasMore: boolean; totalCount: number }> {
+  const access = await resolveDocumentAccess(db, documentId, actor);
+  if (!access.canView) {
+    throw new HttpError(403, 'Access denied: you cannot read messages for this document', 'FORBIDDEN');
+  }
+
+  const boundedLimit = Math.min(Math.max(1, options?.limit ?? 100), 200);
+  const beforeSeqNum =
+    options?.beforeSeq && /^\d+$/.test(options.beforeSeq) ? options.beforeSeq : null;
+
+  const countRes = await db.query<{ count: string }>(
+    'SELECT COUNT(*)::text AS count FROM document_messages WHERE document_id = $1',
+    [documentId]
+  );
+  const totalCount = Number(countRes.rows[0]?.count ?? 0);
+
+  const rowsRes = await db.query<{
+    seq: string;
+    id: string;
+    document_id: string;
+    sender_id: string;
+    sender_name: string;
+    sender_email: string;
+    body: string;
+    created_at: Date | string;
+  }>(
+    beforeSeqNum
+      ? `SELECT m.seq::text AS seq, m.id, m.document_id, m.sender_id,
+                u.name AS sender_name, u.email AS sender_email,
+                m.body, m.created_at
+         FROM document_messages m
+         INNER JOIN users u ON u.id = m.sender_id
+         WHERE m.document_id = $1 AND m.seq < $2::bigint
+         ORDER BY m.seq DESC
+         LIMIT $3`
+      : `SELECT m.seq::text AS seq, m.id, m.document_id, m.sender_id,
+                u.name AS sender_name, u.email AS sender_email,
+                m.body, m.created_at
+         FROM document_messages m
+         INNER JOIN users u ON u.id = m.sender_id
+         WHERE m.document_id = $1
+         ORDER BY m.seq DESC
+         LIMIT $2`,
+    beforeSeqNum ? [documentId, beforeSeqNum, boundedLimit + 1] : [documentId, boundedLimit + 1]
+  );
+
+  const hasMore = rowsRes.rows.length > boundedLimit;
+  const pageRows = hasMore ? rowsRes.rows.slice(0, boundedLimit) : rowsRes.rows;
+
+  const messages: DocumentMessageInfo[] = pageRows.reverse().map((r) => ({
+    seq: String(r.seq),
+    id: r.id,
+    documentId: r.document_id,
+    senderId: r.sender_id,
+    senderName: r.sender_name,
+    senderEmail: r.sender_email,
+    isOwner: r.sender_id === access.doc.owner_id,
+    body: r.body,
+    createdAt:
+      r.created_at instanceof Date
+        ? r.created_at.toISOString()
+        : new Date(r.created_at).toISOString(),
+  }));
+
+  return { messages, hasMore, totalCount };
+}
+
+export async function sendDocumentMessage(
+  db: DbPool,
+  actor: PublicUser,
+  documentId: string,
+  rawBody: string
+): Promise<DocumentMessageInfo> {
+  const body = rawBody.trim();
+  if (!body || body.length > 2000) {
+    throw new HttpError(400, 'Message must be between 1 and 2000 characters', 'VALIDATION_ERROR');
+  }
+
+  return db.withTransaction(async (tx) => {
+    const access = await resolveDocumentAccess(tx, documentId, actor);
+    if (!access.canView) {
+      throw new HttpError(
+        403,
+        'Access denied: you cannot send messages on this document',
+        'FORBIDDEN'
+      );
+    }
+
+    const msgId = crypto.randomUUID();
+    const inserted = await tx.query<{
+      seq: string;
+      id: string;
+      document_id: string;
+      sender_id: string;
+      body: string;
+      created_at: Date | string;
+    }>(
+      `INSERT INTO document_messages (id, document_id, sender_id, body)
+       VALUES ($1, $2, $3, $4)
+       RETURNING seq::text AS seq, id, document_id, sender_id, body, created_at`,
+      [msgId, documentId, actor.id, body]
+    );
+
+    const row = inserted.rows[0];
+    return {
+      seq: String(row.seq),
+      id: row.id,
+      documentId: row.document_id,
+      senderId: row.sender_id,
+      senderName: actor.name,
+      senderEmail: actor.email,
+      isOwner: actor.id === access.doc.owner_id,
+      body: row.body,
+      createdAt:
+        row.created_at instanceof Date
+          ? row.created_at.toISOString()
+          : new Date(row.created_at).toISOString(),
+    };
   });
 }

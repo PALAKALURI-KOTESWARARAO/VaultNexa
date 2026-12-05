@@ -11,9 +11,11 @@ import {
   accessDocumentContent,
   deleteDocument,
   getDocumentMetadata,
+  listDocumentMessages,
   listOwnedDocuments,
   listSharedDocuments,
   revokeShare,
+  sendDocumentMessage,
   shareDocument,
   uploadDocument,
 } from '../services/documentService.js';
@@ -23,6 +25,12 @@ const shareSchema = z
   .object({
     email: z.string().trim().email().max(254),
     permission: z.enum(['view', 'download']),
+  })
+  .strict();
+
+const messageSchema = z
+  .object({
+    body: z.string().trim().min(1).max(2000),
   })
   .strict();
 
@@ -195,6 +203,35 @@ export function createDocumentsRouter(db: DbPool, config: AppConfig): Router {
     try {
       await deleteDocument(db, req.user!, paramStr(req.params.id));
       res.status(200).json({ ok: true });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.get('/:id/messages', async (req, res, next) => {
+    try {
+      const limit = typeof req.query.limit === 'string' ? Number(req.query.limit) : undefined;
+      const beforeSeq =
+        typeof req.query.beforeSeq === 'string' ? req.query.beforeSeq : undefined;
+      const data = await listDocumentMessages(db, req.user!, paramStr(req.params.id), {
+        limit: limit && Number.isFinite(limit) ? limit : undefined,
+        beforeSeq,
+      });
+      res.status(200).json(data);
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.post('/:id/messages', validateBody(messageSchema), async (req, res, next) => {
+    try {
+      const message = await sendDocumentMessage(
+        db,
+        req.user!,
+        paramStr(req.params.id),
+        req.body.body
+      );
+      res.status(201).json({ message });
     } catch (err) {
       next(err);
     }

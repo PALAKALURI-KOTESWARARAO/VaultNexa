@@ -21,8 +21,27 @@ export interface DocumentItem {
   sha256Hash: string;
   createdAt: string;
   activeShareCount?: number;
+  messageCount?: number;
   myPermission: 'owner' | SharePermission;
   shareToken?: string;
+}
+
+export interface Colleague {
+  id: string;
+  name: string;
+  email: string;
+}
+
+export interface DocumentMessage {
+  seq: string;
+  id: string;
+  documentId: string;
+  senderId: string;
+  senderName: string;
+  senderEmail: string;
+  isOwner: boolean;
+  body: string;
+  createdAt: string;
 }
 
 export interface DocumentShare {
@@ -140,4 +159,28 @@ export const api = {
   getMyDocumentsAudit: () => requestJson<{ logs: AuditLogEntry[] }>('/api/audit/my-documents'),
   getGlobalAudit: () =>
     requestJson<{ logs: AuditLogEntry[]; verification: AuditVerification }>('/api/audit'),
+
+  searchColleagues: (q = '') =>
+    requestJson<{ colleagues: Colleague[] }>(
+      `/api/auth/colleagues?q=${encodeURIComponent(q)}`
+    ),
+  listMessages: (id: string, options?: { limit?: number; beforeSeq?: string }) => {
+    const params = new URLSearchParams();
+    if (options?.limit) params.set('limit', String(options.limit));
+    if (options?.beforeSeq) params.set('beforeSeq', options.beforeSeq);
+    const qs = params.toString();
+    return requestJson<{
+      messages: DocumentMessage[];
+      hasMore: boolean;
+      totalCount: number;
+    }>(`/api/documents/${encodeURIComponent(id)}/messages${qs ? `?${qs}` : ''}`);
+  },
+  sendMessage: (id: string, body: string) =>
+    requestJson<{ message: DocumentMessage }>(
+      `/api/documents/${encodeURIComponent(id)}/messages`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ body }),
+      }
+    ),
 };

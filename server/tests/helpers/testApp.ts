@@ -1,51 +1,11 @@
-import { PGlite } from '@electric-sql/pglite';
 import crypto from 'node:crypto';
 import type express from 'express';
 import request from 'supertest';
 import { createApp } from '../../src/app.js';
 import type { AppConfig } from '../../src/config/env.js';
 import { runMigrations } from '../../src/db/migrate.js';
-import type { DbPool, DbQueryable, QueryResult } from '../../src/db/pool.js';
+import { createPgPool, type DbPool } from '../../src/db/pool.js';
 import { hashPassword } from '../../src/services/cryptoService.js';
-
-function createPglitePool(pg: PGlite): DbPool {
-  const wrapQueryable = (runner: {
-    query: <T>(sql: string, params?: unknown[]) => Promise<{ rows: T[]; affectedRows?: number }>;
-    exec?: (sql: string) => Promise<unknown>;
-  }): DbQueryable => ({
-    async query<T = Record<string, unknown>>(
-      text: string,
-      params?: unknown[]
-    ): Promise<QueryResult<T>> {
-      if ((!params || params.length === 0) && runner.exec && text.includes('CREATE TRIGGER')) {
-        await runner.exec(text);
-        return { rows: [], rowCount: 0 };
-      }
-      const res = await runner.query<T>(text, params);
-      return {
-        rows: res.rows,
-        rowCount: res.affectedRows ?? res.rows.length,
-      };
-    },
-  });
-
-  return {
-    ...wrapQueryable(pg),
-    async withTransaction<T>(fn: (client: DbQueryable) => Promise<T>): Promise<T> {
-      return pg.transaction(async (tx) => {
-        return fn(
-          wrapQueryable({
-            query: <R>(sql: string, params?: unknown[]) => tx.query<R>(sql, params),
-            exec: (sql: string) => tx.exec(sql),
-          })
-        );
-      });
-    },
-    async close(): Promise<void> {
-      await pg.close();
-    },
-  };
-}
 
 export interface TestContext {
   db: DbPool;
@@ -65,8 +25,7 @@ export interface TestContext {
 }
 
 export async function createTestContext(): Promise<TestContext> {
-  const pglite = new PGlite();
-  const db = createPglitePool(pglite);
+  const db = createPgPool('pglite://', false);
   await runMigrations(db);
 
   const config: AppConfig = {

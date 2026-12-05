@@ -214,3 +214,40 @@ export async function logoutSession(
     }
   });
 }
+
+export interface ColleagueSummary {
+  id: string;
+  name: string;
+  email: string;
+}
+
+export async function searchColleagues(
+  db: DbPool,
+  currentUserId: string,
+  query: string
+): Promise<ColleagueSummary[]> {
+  const clean = query.trim().toLowerCase();
+  if (!clean) {
+    const res = await db.query<ColleagueSummary>(
+      `SELECT id, name, email
+       FROM users
+       WHERE id <> $1
+       ORDER BY name ASC
+       LIMIT 15`,
+      [currentUserId]
+    );
+    return res.rows;
+  }
+
+  const pattern = `%${clean}%`;
+  const res = await db.query<ColleagueSummary>(
+    `SELECT id, name, email
+     FROM users
+     WHERE id <> $1
+       AND (LOWER(email) LIKE $2 OR LOWER(name) LIKE $2)
+     ORDER BY name ASC
+     LIMIT 15`,
+    [currentUserId, pattern]
+  );
+  return res.rows;
+}

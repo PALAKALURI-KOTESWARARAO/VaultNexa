@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { api, ApiError, type DocumentItem } from '../api/client';
+import { QuickShareModal } from '../components/QuickShareModal';
 
 function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
@@ -14,6 +15,7 @@ export function DashboardPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
+  const [quickShareDoc, setQuickShareDoc] = useState<DocumentItem | null>(null);
 
   const [title, setTitle] = useState('');
   const [file, setFile] = useState<File | null>(null);
@@ -159,16 +161,30 @@ export function DashboardPage() {
                     <td className="mono small">{doc.originalFilename}</td>
                     <td className="nowrap">{formatBytes(doc.sizeBytes)}</td>
                     <td>
-                      <span className="badge badge-neutral">
-                        {doc.activeShareCount ?? 0} shared
-                      </span>
+                      <div className="pill-row">
+                        <span className="badge badge-neutral">
+                          {doc.activeShareCount ?? 0} shared
+                        </span>
+                        {(doc.messageCount ?? 0) > 0 && (
+                          <span className="badge badge-owner">
+                            {doc.messageCount} msgs
+                          </span>
+                        )}
+                      </div>
                     </td>
                     <td className="mono small nowrap">
                       {new Date(doc.createdAt).toLocaleDateString()}
                     </td>
                     <td className="actions-cell">
+                      <button
+                        type="button"
+                        className="btn btn-sm btn-primary"
+                        onClick={() => setQuickShareDoc(doc)}
+                      >
+                        Quick Share
+                      </button>
                       <Link to={`/documents/${doc.id}`} className="btn btn-sm btn-secondary">
-                        Open &amp; Manage
+                        Open &amp; Messages
                       </Link>
                       <button
                         type="button"
@@ -228,8 +244,13 @@ export function DashboardPage() {
                     </td>
                     <td className="nowrap">{formatBytes(doc.sizeBytes)}</td>
                     <td className="actions-cell">
+                      {(doc.messageCount ?? 0) > 0 && (
+                        <span className="badge badge-owner">
+                          {doc.messageCount} msgs
+                        </span>
+                      )}
                       <Link to={`/documents/${doc.id}`} className="btn btn-sm btn-secondary">
-                        Open
+                        View &amp; Message
                       </Link>
                       {doc.myPermission === 'download' && (
                         <a
@@ -247,6 +268,14 @@ export function DashboardPage() {
           </div>
         )}
       </section>
+
+      {quickShareDoc && (
+        <QuickShareModal
+          document={quickShareDoc}
+          onClose={() => setQuickShareDoc(null)}
+          onChanged={loadDocuments}
+        />
+      )}
     </div>
   );
 }

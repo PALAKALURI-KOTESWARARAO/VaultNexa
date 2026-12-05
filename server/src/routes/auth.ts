@@ -5,7 +5,12 @@ import type { AppConfig } from '../config/env.js';
 import type { DbPool } from '../db/pool.js';
 import { createRequireAuth, SESSION_COOKIE_NAME } from '../middleware/auth.js';
 import { validateBody } from '../middleware/validate.js';
-import { loginUser, logoutSession, registerUser } from '../services/authService.js';
+import {
+  loginUser,
+  logoutSession,
+  registerUser,
+  searchColleagues,
+} from '../services/authService.js';
 
 const registerSchema = z
   .object({
@@ -102,6 +107,16 @@ export function createAuthRouter(db: DbPool, config: AppConfig): Router {
 
   router.get('/me', requireAuth, (req, res) => {
     res.status(200).json({ user: req.user });
+  });
+
+  router.get('/colleagues', requireAuth, async (req, res, next) => {
+    try {
+      const q = typeof req.query.q === 'string' ? req.query.q : '';
+      const colleagues = await searchColleagues(db, req.user!.id, q);
+      res.status(200).json({ colleagues });
+    } catch (err) {
+      next(err);
+    }
   });
 
   return router;
