@@ -568,6 +568,48 @@ export async function accessDocumentContent(
 }
 
 /**
+ * Direct share-token metadata lookup. Strictly checks authenticated recipient
+ * AND live unrevoked DB status (G1, G2).
+ */
+export async function getShareTokenMetadata(
+  db: DbPool,
+  actor: PublicUser,
+  shareToken: string
+): Promise<{ document: DocumentSummary }> {
+  const res = await db.query<
+    DocumentRow & {
+      shared_with_user_id: string;
+      permission: SharePermission;
+      revoked_at: Date | string | null;
+    }
+  >(
+    `SELECT d.id, d.owner_id, u.email AS owner_email, u.name AS owner_name,
+            d.title, d.original_filename, d.mime_type, d.size_bytes,
+            d.sha256_hash, d.created_at, d.deleted_at,
+            s.shared_with_user_id, s.permission, s.revoked_at
+     FROM document_shares s
+     INNER JOIN documents d ON d.id = s.document_id
+     INNER JOIN users u ON u.id = d.owner_id
+     WHERE s.share_token = $1`,
+    [shareToken]
+  );
+
+  const row = res.rows[0];
+  if (
+    !row ||
+    row.revoked_at !== null ||
+    row.deleted_at !== null ||
+    row.shared_with_user_id !== actor.id
+  ) {
+    throw new HttpError(403, 'Share link is invalid or has been revoked', 'FORBIDDEN');
+  }
+
+  return {
+    document: toDocumentSummary(row, row.permission, { shareToken }),
+  };
+}
+
+/**
  * Direct share-token access endpoint. Still binds strictly to the authenticated
  * recipient user AND live unrevoked DB status (G1, G2, G3).
  */

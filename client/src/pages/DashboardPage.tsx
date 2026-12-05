@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { api, ApiError, type DocumentItem } from '../api/client';
 import { QuickShareModal } from '../components/QuickShareModal';
@@ -17,6 +17,9 @@ export function DashboardPage() {
   const [error, setError] = useState<string | null>(null);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [quickShareDoc, setQuickShareDoc] = useState<DocumentItem | null>(null);
+
+  const [tab, setTab] = useState<'all' | 'owned' | 'shared'>('all');
+  const [search, setSearch] = useState('');
 
   const [title, setTitle] = useState('');
   const [file, setFile] = useState<File | null>(null);
@@ -121,14 +124,67 @@ export function DashboardPage() {
     }
   }
 
+  const filteredOwned = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    if (!q) return owned;
+    return owned.filter(
+      (d) =>
+        d.title.toLowerCase().includes(q) || d.originalFilename.toLowerCase().includes(q)
+    );
+  }, [owned, search]);
+
+  const filteredShared = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    if (!q) return shared;
+    return shared.filter(
+      (d) =>
+        d.title.toLowerCase().includes(q) ||
+        d.originalFilename.toLowerCase().includes(q) ||
+        d.ownerEmail.toLowerCase().includes(q)
+    );
+  }, [shared, search]);
+
+  const totalSharesGranted = useMemo(
+    () => owned.reduce((acc, d) => acc + (d.activeShareCount ?? 0), 0),
+    [owned]
+  );
+  const totalMessages = useMemo(
+    () =>
+      owned.reduce((acc, d) => acc + (d.messageCount ?? 0), 0) +
+      shared.reduce((acc, d) => acc + (d.messageCount ?? 0), 0),
+    [owned, shared]
+  );
+
   return (
     <div className="container stack-lg">
       <div className="page-intro">
         <div>
           <h1 className="page-title">Document Vault</h1>
           <p className="muted small">
-            Upload private files, manage recipient permissions, and inspect server-verified shares.
+            Upload private files, share with scoped permissions, exchange messages, and inspect server-verified trails.
           </p>
+        </div>
+        <Link to="/audit" className="btn btn-sm btn-secondary">
+          View My Audit Trail &rarr;
+        </Link>
+      </div>
+
+      <div className="kpi-grid kpi-grid-4">
+        <div className="kpi-card">
+          <span className="kpi-label">Owned Documents</span>
+          <strong className="kpi-value">{owned.length}</strong>
+        </div>
+        <div className="kpi-card">
+          <span className="kpi-label">Shared With Me</span>
+          <strong className="kpi-value">{shared.length}</strong>
+        </div>
+        <div className="kpi-card">
+          <span className="kpi-label">Active Shares Granted</span>
+          <strong className="kpi-value">{totalSharesGranted}</strong>
+        </div>
+        <div className="kpi-card">
+          <span className="kpi-label">Vault Messages</span>
+          <strong className="kpi-value">{totalMessages}</strong>
         </div>
       </div>
 
@@ -202,16 +258,60 @@ export function DashboardPage() {
         </form>
       </section>
 
+      <div className="toolbar-row">
+        <div className="filter-pills" role="tablist" aria-label="Document view filter">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === 'all'}
+            className={`filter-pill ${tab === 'all' ? 'is-active' : ''}`}
+            onClick={() => setTab('all')}
+          >
+            All ({owned.length + shared.length})
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === 'owned'}
+            className={`filter-pill ${tab === 'owned' ? 'is-active' : ''}`}
+            onClick={() => setTab('owned')}
+          >
+            My Documents ({owned.length})
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === 'shared'}
+            className={`filter-pill ${tab === 'shared' ? 'is-active' : ''}`}
+            onClick={() => setTab('shared')}
+          >
+            Shared With Me ({shared.length})
+          </button>
+        </div>
+        <input
+          type="text"
+          className="search-input"
+          placeholder="Search documents by title, filename, or owner…"
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+        />
+      </div>
+
+      {tab !== 'shared' && (
       <section className="card">
         <div className="card-header">
-          <h2>My Documents ({owned.length})</h2>
+          <h2>My Documents ({filteredOwned.length})</h2>
           <span className="muted small">Documents you own</span>
         </div>
 
         {loading ? (
           <p className="muted">Loading vault…</p>
-        ) : owned.length === 0 ? (
-          <p className="empty-state">You haven&apos;t uploaded any documents yet.</p>
+        ) : filteredOwned.length === 0 ? (
+          <p className="empty-state">
+            {owned.length === 0
+              ? "You haven't uploaded any documents yet."
+              : 'No owned documents match your search.'}
+          </p>
         ) : (
           <div className="table-wrap">
             <table className="table">
@@ -226,7 +326,7 @@ export function DashboardPage() {
                 </tr>
               </thead>
               <tbody>
-                {owned.map((doc) => (
+                {filteredOwned.map((doc) => (
                   <tr key={doc.id}>
                     <td>
                       <Link to={`/documents/${doc.id}`} className="doc-link">
@@ -276,17 +376,23 @@ export function DashboardPage() {
           </div>
         )}
       </section>
+      )}
 
+      {tab !== 'owned' && (
       <section className="card">
         <div className="card-header">
-          <h2>Shared With Me ({shared.length})</h2>
+          <h2>Shared With Me ({filteredShared.length})</h2>
           <span className="muted small">Access enforced live on the server</span>
         </div>
 
         {loading ? (
           <p className="muted">Loading shared documents…</p>
-        ) : shared.length === 0 ? (
-          <p className="empty-state">No documents are currently shared with you.</p>
+        ) : filteredShared.length === 0 ? (
+          <p className="empty-state">
+            {shared.length === 0
+              ? 'No documents are currently shared with you.'
+              : 'No shared documents match your search.'}
+          </p>
         ) : (
           <div className="table-wrap">
             <table className="table">
@@ -300,7 +406,7 @@ export function DashboardPage() {
                 </tr>
               </thead>
               <tbody>
-                {shared.map((doc) => (
+                {filteredShared.map((doc) => (
                   <tr key={doc.id}>
                     <td>
                       <Link to={`/documents/${doc.id}`} className="doc-link">
@@ -343,6 +449,7 @@ export function DashboardPage() {
           </div>
         )}
       </section>
+      )}
 
       {quickShareDoc && (
         <QuickShareModal

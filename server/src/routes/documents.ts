@@ -11,6 +11,7 @@ import {
   accessDocumentContent,
   deleteDocument,
   getDocumentMetadata,
+  getShareTokenMetadata,
   listDocumentMessages,
   listOwnedDocuments,
   listSharedDocuments,
@@ -115,6 +116,15 @@ export function createDocumentsRouter(db: DbPool, config: AppConfig): Router {
   });
 
   // Share-token direct endpoints (still enforce authenticated recipient + live DB non-revoked check)
+  router.get('/shared-token/:token', async (req, res, next) => {
+    try {
+      const data = await getShareTokenMetadata(db, req.user!, paramStr(req.params.token));
+      res.status(200).json(data);
+    } catch (err) {
+      next(err);
+    }
+  });
+
   router.get('/shared-token/:token/view', async (req, res, next) => {
     try {
       const result = await accessByShareToken(db, req.user!, paramStr(req.params.token), 'view');

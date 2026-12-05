@@ -195,9 +195,16 @@ export const api = {
     requestJson<{ logs: AuditLogEntry[]; verification: AuditVerification }>(
       `/api/audit/documents/${encodeURIComponent(id)}`
     ),
-  getMyDocumentsAudit: () => requestJson<{ logs: AuditLogEntry[] }>('/api/audit/my-documents'),
+  getMyDocumentsAudit: () =>
+    requestJson<{ logs: AuditLogEntry[]; verification: AuditVerification }>(
+      '/api/audit/my-documents'
+    ),
   getGlobalAudit: () =>
     requestJson<{ logs: AuditLogEntry[]; verification: AuditVerification }>('/api/audit'),
+  getShareTokenMeta: (token: string) =>
+    requestJson<{ document: DocumentItem }>(
+      `/api/documents/shared-token/${encodeURIComponent(token)}`
+    ),
 
   searchColleagues: (q = '') =>
     requestJson<{ colleagues: Colleague[] }>(

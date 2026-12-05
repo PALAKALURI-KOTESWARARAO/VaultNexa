@@ -185,4 +185,36 @@ describe('TrustVault Core Guarantees (G1 - G5)', () => {
     expect(verify.valid).toBe(true);
     expect(verify.totalEntries).toBe(8); // 2 REGISTER + 6 document events
   });
+
+  it('Owner audit summary and share-token metadata respect ownership and revocation', async () => {
+    const owner = await ctx.registerAndLogin({ email: 'owner@example.com', name: 'Owner' });
+    const recipient = await ctx.registerAndLogin({
+      email: 'recipient@example.com',
+      name: 'Recipient',
+    });
+
+    const doc = await uploadSample(owner.agent, 'Owner Only Trail', 'Hello');
+    const shareRes = await owner.agent
+      .post(`/api/documents/${doc.id}/shares`)
+      .send({ email: 'recipient@example.com', permission: 'view' })
+      .expect(201);
+    const token = shareRes.body.share.shareToken as string;
+
+    // Recipient can fetch share-token metadata while active
+    const metaRes = await recipient.agent.get(`/api/documents/shared-token/${token}`).expect(200);
+    expect(metaRes.body.document.title).toBe('Owner Only Trail');
+    expect(metaRes.body.document.myPermission).toBe('view');
+
+    // Owner audit summary includes their document events; recipient sees none for docs they do not own
+    const ownerTrail = await owner.agent.get('/api/audit/my-documents').expect(200);
+    expect(ownerTrail.body.verification.valid).toBe(true);
+    expect(ownerTrail.body.logs).toHaveLength(2); // SHARE + UPLOAD
+
+    const recipientTrail = await recipient.agent.get('/api/audit/my-documents').expect(200);
+    expect(recipientTrail.body.logs).toHaveLength(0);
+
+    // After revoke, share-token metadata fails immediately
+    await owner.agent.delete(`/api/documents/${doc.id}/shares/${recipient.userId}`).expect(200);
+    await recipient.agent.get(`/api/documents/shared-token/${token}`).expect(403);
+  });
 });

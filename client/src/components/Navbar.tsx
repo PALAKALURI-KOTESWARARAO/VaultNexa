@@ -39,12 +39,18 @@ export function Navbar() {
             >
               My Documents
             </Link>
+            <Link
+              to="/audit"
+              className={`nav-link ${location.pathname === '/audit' ? 'is-active' : ''}`}
+            >
+              Audit Trail
+            </Link>
             {user.role === 'admin' && (
               <Link
                 to="/admin/audit"
                 className={`nav-link ${location.pathname === '/admin/audit' ? 'is-active' : ''}`}
               >
-                Global Audit Trail
+                Global Audit
               </Link>
             )}
             <div className="user-pill">

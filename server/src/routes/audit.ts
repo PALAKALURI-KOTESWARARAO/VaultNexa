@@ -30,11 +30,14 @@ export function createAuditRouter(db: DbPool): Router {
     }
   });
 
-  // Owner: audit logs across all documents they own
+  // Owner: audit logs across all documents they own + chain verification
   router.get('/my-documents', async (req, res, next) => {
     try {
-      const logs = await getOwnerAuditLogs(db, req.user!.id);
-      res.status(200).json({ logs });
+      const [logs, verification] = await Promise.all([
+        getOwnerAuditLogs(db, req.user!.id),
+        verifyAuditChain(db),
+      ]);
+      res.status(200).json({ logs, verification });
     } catch (err) {
       next(err);
     }

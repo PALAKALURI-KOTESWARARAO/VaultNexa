@@ -6,6 +6,7 @@ import { AdminAuditPage } from './pages/AdminAuditPage';
 import { DashboardPage } from './pages/DashboardPage';
 import { DocumentPage } from './pages/DocumentPage';
 import { LoginPage } from './pages/LoginPage';
+import { OwnerAuditPage } from './pages/OwnerAuditPage';
 import { RegisterPage } from './pages/RegisterPage';
 import { SharedTokenPage } from './pages/SharedTokenPage';
 
@@ -71,6 +72,14 @@ export function App() {
                 }
               />
               <Route
+                path="/audit"
+                element={
+                  <RequireAuth>
+                    <OwnerAuditPage />
+                  </RequireAuth>
+                }
+              />
+              <Route
                 path="/admin/audit"
                 element={
                   <RequireAdmin>
@@ -81,6 +90,9 @@ export function App() {
               <Route path="*" element={<Navigate to="/" replace />} />
             </Routes>
           </main>
+          <footer className="app-footer">
+            VaultNexa &middot; Server-Enforced Document Access Control &amp; Tamper-Evident Audit Ledger
+          </footer>
         </div>
       </BrowserRouter>
     </AuthProvider>
