@@ -76,6 +76,38 @@ Located in `server/src/db/migrations/`:
    npm start
    ```
 
+## GitHub Workflow
+
+### Clone the repository
+
+On a new machine, run:
+
+```bash
+git clone https://github.com/PALAKALURI-KOTESWARARAO/VaultNexa.git
+cd VaultNexa
+```
+
+If Git reports missing author information, configure it once:
+
+```bash
+git config --global user.name "Your Name"
+git config --global user.email "you@example.com"
+```
+
+### Commit and push changes
+
+From the repository directory, review your changes, stage them, and review the staged files before committing:
+
+```bash
+git status
+git add -A
+git status --short
+git commit -m "Describe your change"
+git push origin main
+```
+
+The `.gitignore` excludes `.env`; do not commit environment files, credentials, or other secrets. GitHub may ask you to authenticate when pushing.
+
 ## Running Tests & Type Checks
 
 The automated test suite uses Vitest + Supertest against real PostgreSQL execution (`@electric-sql/pglite`, including PL/pgSQL triggers and `BYTEA` blobs) so anyone can run all security and threat-model proofs with zero external DB setup:
@@ -95,7 +127,7 @@ Test suites (**22 tests across 4 files**):
 
 This repository includes `render.yaml` for one-click deployment on Render with managed PostgreSQL:
 
-1. Push your repository to GitHub (keep it **private** until the challenge deadline!).
+1. Push your repository to GitHub and confirm its visibility meets your challenge or distribution requirements.
 2. In Render, choose **New + -> Blueprint** and connect your repository.
 3. Render provisions the PostgreSQL database (`vaultnexa-db`) and web service (`vaultnexa`), runs `npm ci && npm run build`, runs `npm run migrate && npm start`, and exposes your public HTTPS URL.
 4. *(Optional)* Run `npm run seed` from the Render shell if you want a seeded `admin` account.
