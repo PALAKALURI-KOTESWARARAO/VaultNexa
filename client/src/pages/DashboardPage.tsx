@@ -83,12 +83,21 @@ export function DashboardPage() {
 
   return (
     <div className="container stack-lg">
-      <section className="card">
+      <div className="page-intro">
+        <div>
+          <h1 className="page-title">Document Vault</h1>
+          <p className="muted small">
+            Upload private files, manage recipient permissions, and inspect server-verified shares.
+          </p>
+        </div>
+      </div>
+
+      <section className="card upload-card">
         <div className="card-header">
           <div>
             <h2>Upload Confidential Document</h2>
             <p className="muted small">
-              Private by default — only you can reach it until you grant explicit view or download access. Max 10 MB.
+              Private by default — unreachable until you grant explicit view or download access (max 10 MB).
             </p>
           </div>
         </div>
