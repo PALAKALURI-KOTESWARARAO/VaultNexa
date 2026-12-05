@@ -34,20 +34,29 @@ This log tracks key design decisions, subtle AI mistakes caught during developme
 ## 5. Share-Token Preview MIME Type Hardcoded to `text/plain`
 - **Initial AI mistake**: In `client/src/pages/SharedTokenPage.tsx`, `DocumentPreview` was initially passed `mimeType="text/plain"`.
 - **What was wrong**: Opening a shared PNG or PDF via `/shared/:token` would try to decode binary bytes as UTF-8 text instead of using the server's `Content-Type` header.
-- **Fix applied**: Updated `DocumentPreview.tsx` to read `res.headers.get('content-type')` when `mimeType="auto"`, and updated `SharedTokenPage.tsx` to pass `mimeType="auto"`.
+- **Fix applied**: Updated `DocumentPreview.tsx` to read `res.headers.get('content-type')` when `mimeType="auto"`, and updated `SharedTokenPage.tsx` to pass `mimeType="auto"`, and later added `GET /api/documents/shared-token/:token` metadata lookup so shared links render the full reader and message thread.
 
 ## 6. Compiled Production Build Missing SQL Migration Files (`dist/db/migrations`)
-- **Initial AI mistake**: `server/package.json` `build` ran `tsc -p tsconfig.json` only, while `server/src/db/migrate.ts` reads `.sql` files from `__dirname/migrations`.
-- **What was wrong**: TypeScript (`tsc`) does not copy `.sql` assets into `dist/`. Running `node dist/index.js` in production (`npm start`) would fail with `ENOENT` on `dist/db/migrations`.
-- **Fix applied**: Updated `server/package.json` `build` script to copy `src/db/migrations` into `dist/db/migrations` using Node's `fs.cpSync`.
+- **Initial AI mistake**: `server/package.json` `build` ran `tsc -p tsconfig.json` only, while `server/src/db/migrate.ts` reads `.sql` files from `__dirname/migrations`. Also an initial `fs.cpSync` one-liner hit `EIO` in Windows sandboxed environments.
+- **What was wrong**: TypeScript (`tsc`) does not copy `.sql` assets into `dist/`, so `node dist/index.js` in production (`npm start`) would fail with `ENOENT`.
+- **Fix applied**: Created `server/scripts/copy-migrations.mjs` using `fs.mkdirSync` + `fs.copyFileSync` and wired it into `server/package.json`'s `build` script, with a fallback directory check in `migrate.ts`.
 
 ## 7. Windows `cmd.exe` Failures on Directory Names Containing `&`
 - **Initial AI approach**: Standard npm scripts (`vitest run`, `tsc`, `vite`) rely on `.cmd` shims in `node_modules/.bin/`.
 - **What was wrong**: Because the project folder name contains `&` (`... Sharing & Access Control`), Windows `cmd.exe` splits the command at `&` when resolving `.cmd` wrapper paths.
 - **Fix applied**: Updated workspace `package.json` scripts to invoke the tool JS entrypoints directly via `node ../node_modules/...`, which works identically across Windows paths with `&` and Linux deployment containers.
 
+## 8. Embedded PGlite File Locks Inside OneDrive & Multi-Statement Test Migrations
+- **Initial AI approach**: Storing local embedded `pglite://` data inside `server/.vaultnexa-pgdata` (inside OneDrive) and keeping a separate `createPglitePool` helper in `server/tests/helpers/testApp.ts` that checked `text.includes('CREATE TRIGGER')`.
+- **What was wrong**: OneDrive file sync held locks on `postmaster.pid`, crashing PGlite restarts (`_pg_initdb` `RuntimeError: unreachable`), and adding `002_document_messages.sql` (two SQL statements with no `CREATE TRIGGER`) broke `testApp.ts` with `"cannot insert multiple commands into a prepared statement"`.
+- **Fix applied**: Moved relative `pglite://` data dirs to `os.tmpdir()` with stale lockfile cleanup in `server/src/db/pool.ts`, and unified `testApp.ts` to call `createPgPool('pglite://', false)` directly with `execScript`.
+
+## 9. Password Reset Dev Preview Link Gating & RFC 5321 Email Validation
+- **Initial AI considerations**: Exposing a password reset URL in HTTP JSON responses is an immediate account-takeover flaw if enabled in production; meanwhile, strict MX-only checks can reject legitimate custom domains that use implicit `A`-record mail routing.
+- **Fix applied**: `config.devShowResetLink` is strictly gated to `NODE_ENV !== 'production' && process.env.DEV_SHOW_RESET_LINK === 'true'` (and tested as `undefined` in `auth.test.ts`), and `verifyEmailDomainExists` falls back to `dns.resolve4` on `ENODATA` per RFC 5321.
+
 ---
 
 ## Manual Testing & Deployment Notes (Add your own findings here)
-- [ ] Tested against live PostgreSQL (`DATABASE_URL`) and verified migrations + seed script.
+- [ ] Tested against external managed PostgreSQL (`postgresql://...` in `DATABASE_URL`) and verified migrations + seed script.
 - [ ] Deployed to public URL and manually attacked with `curl` / DevTools as a second unprivileged account (G1–G5).

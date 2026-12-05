@@ -7,23 +7,25 @@ This document details the concrete attack vectors analyzed for **VaultNexa**, th
 ## Threat Matrix
 
 ### T1 — Insecure Direct Object Reference (IDOR) / Guessing Document IDs (G1)
-- **Attack**: An authenticated user guesses or copies a document UUID (`GET /api/documents/:id`, `/view`, `/download`) or calls the API directly bypassing the UI.
+- **Attack**: An authenticated user guesses or copies a document UUID (`GET /api/documents/:id`, `/view`, `/download`, `/messages`) or calls the API directly bypassing the UI.
 - **How VaultNexa stops it**:
   1. All IDs are 128-bit random UUIDv4 values (`crypto.randomUUID()`), not sequential integers.
   2. There is no public `/uploads` static directory; file bytes live in `document_blobs` (`BYTEA`) and are streamed only by Express after authorization.
   3. Every endpoint calls [`resolveDocumentAccess`](server/src/services/documentService.ts), which verifies `doc.owner_id === actor.id` or an active `document_shares` row (`revoked_at IS NULL`) in PostgreSQL. On denial, `403` is returned with zero metadata leakage (no title, filename, or owner email).
 - **Proof tests**:
   - `server/tests/guarantees.test.ts`: `"G1: Private by default — unshared users cannot reach metadata, view, download, or audit"`
+  - `server/tests/messages.test.ts`: `"blocks unshared outsiders and revoked recipients from reading or sending messages (G1, G2)"`
 
 ### T2 — Post-Revocation Access & Stolen Share Token Replay (G1, G2)
 - **Attack**: A colleague bookmarks a direct download URL (`/api/documents/:id/download`) or a share-token URL (`/api/documents/shared-token/:token/view`), or leaks a share token to another logged-in user, and replays it after the owner revokes access.
 - **How VaultNexa stops it**:
-  1. Share tokens are **never** stateless bearer capabilities. Every `/shared-token/:token/*` request requires a valid `HttpOnly` session cookie AND queries PostgreSQL to verify **both** `shared_with_user_id === req.user.id` and `revoked_at IS NULL` and `documents.deleted_at IS NULL`.
+  1. Share tokens are **never** stateless bearer capabilities. Every `/shared-token/:token` and `/shared-token/:token/*` request requires a valid `HttpOnly` session cookie AND queries PostgreSQL to verify **both** `shared_with_user_id === req.user.id` and `revoked_at IS NULL` and `documents.deleted_at IS NULL`.
   2. Revocation immediately sets `revoked_at = NOW()` inside a database transaction (`revokeShare`).
   3. Re-sharing rotates `share_token`, invalidating older tokens.
   4. Document responses set `Cache-Control: no-store, no-cache, must-revalidate, private` to prevent browser/proxy caching after revocation.
 - **Proof tests**:
   - `server/tests/guarantees.test.ts`: `"G2: Immediate revocation — direct IDs and previously issued share tokens stop working immediately"`
+  - `server/tests/guarantees.test.ts`: `"Owner audit summary and share-token metadata respect ownership and revocation"`
   - `server/tests/threats.test.ts`: `"T1 (Stolen Share Token Replay): share token fails when presented by a different logged-in user"`
 
 ### T3 — View-to-Download Privilege Escalation (G3)
@@ -49,14 +51,16 @@ This document details the concrete attack vectors analyzed for **VaultNexa**, th
 - **Proof tests**:
   - `server/tests/auth.test.ts`: `"rejects self-registration attempting to inject role=admin"`
 
-### T6 — Stored XSS via Malicious SVG or HTML Document Upload
-- **Attack**: An attacker uploads an `.svg` or `.html` document containing `<script>fetch('/api/documents/...')</script>` and shares it with a victim. When the victim previews it inline via `/view`, the script attempts to run in the VaultNexa origin and steal documents using the victim's cookies.
+### T6 — Stored XSS via Malicious SVG or HTML Document / Avatar Upload
+- **Attack**: An attacker uploads an `.svg` or `.html` document (or `.svg` profile avatar) containing `<script>fetch('/api/documents/...')</script>`.
 - **How VaultNexa stops it**:
   1. Session cookies are `HttpOnly` (unreadable from `document.cookie`).
   2. Inline `/view` responses force `Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; img-src data: blob:; sandbox` and `X-Content-Type-Options: nosniff`, executing any active content inside an isolated null origin with scripts disabled.
   3. The React viewer renders `image/svg+xml` and `text/html` strictly inside `<iframe sandbox="" />`.
+  4. Profile avatar uploads (`POST /api/auth/profile/avatar`) strictly allow safe raster types (`image/png`, `image/jpeg`, `image/webp`) and reject `image/svg+xml`.
 - **Proof tests**:
   - `server/tests/threats.test.ts`: `"T2 (Stored XSS via SVG/HTML upload): inline /view applies strict sandbox CSP and nosniff"`
+  - `server/tests/auth.test.ts`: `"supports uploading/fetching/removing raster profile avatar and blocks SVG avatars"`
 
 ### T7 — Path Traversal & `Content-Disposition` Header Injection
 - **Attack**: An attacker uploads a file named `../../etc/passwd` or `"evil\r\nSet-Cookie: x=1"`.
@@ -79,3 +83,31 @@ This document details the concrete attack vectors analyzed for **VaultNexa**, th
   - `server/tests/guarantees.test.ts`: `"G5: Audit trail writes exactly one entry per action, survives doc deletion, and is DB-immutable"`
   - `server/tests/threats.test.ts`: `"T4 (Audit Log Tampering Detection): hash chain verification catches tampered rows if trigger were bypassed"`
   - `server/tests/threats.test.ts`: `"T5 (Global Audit Log Isolation): ordinary users cannot read global audit endpoint"`
+
+### T9 — Brute-Force Credential Stuffing, Session Fixation & Duplicate Case-Variant Accounts
+- **Attack**:
+  1. An attacker brute-forces passwords via `/api/auth/login`.
+  2. An attacker pre-plants a session cookie or registers `Alice@Example.com` when `alice@example.com` already exists.
+- **How VaultNexa stops it**:
+  1. `loginUser` tracks consecutive failed attempts per user in PostgreSQL and locks the account for 5 minutes after 5 failed attempts (`429 ACCOUNT_LOCKED`, logged to `audit_logs`), alongside IP rate limiting (`express-rate-limit`).
+  2. `registerUser` and `loginUser` revoke any prior session token sent by the client before issuing a fresh 256-bit session token.
+  3. Case-insensitive unique index `idx_users_email_lower` on `LOWER(email)` enforces exact email uniqueness.
+- **Proof tests**:
+  - `server/tests/auth.test.ts`: `"enforces exact name, email, strong password, case-insensitive uniqueness, and 5-attempt lockout"`
+
+### T10 — Password Reset Token Replay & Account Enumeration
+- **Attack**: An attacker requests a password reset to probe whether an email exists, replays a reset token twice, or steals an active session after a victim resets their password.
+- **How VaultNexa stops it**:
+  1. `POST /api/auth/forgot-password` returns a uniform response regardless of whether the email exists, and never returns reset links when `NODE_ENV === 'production'`.
+  2. Reset tokens are 256-bit random values stored SHA-256-hashed with a 15-minute TTL and atomic single-use consumption (`used_at IS NULL`).
+  3. `resetPasswordWithToken` deletes **all** active sessions for the user and clears any brute-force lockout, logging `PASSWORD_RESET` in `audit_logs`.
+- **Proof tests**:
+  - `server/tests/auth.test.ts`: `"handles forgot-password uniformly, enforces single-use reset tokens, revokes sessions, and audits reset"`
+
+### T11 — Fake, Disposable & Bot Registrations
+- **Attack**: Automated bots or fake accounts sign up with `<script>` names, repeated-character mashes (`Aaaa`), placeholder names (`Test User`, `Admin`), or disposable/nonexistent email domains (`mailinator.com`, `yopmail.com`).
+- **How VaultNexa stops it**:
+  1. [`isValidDisplayName`](server/src/utils/sanitize.ts) enforces realistic Unicode names (2–80 chars, rejecting scripts, digits-only, repeated characters, and placeholder tokens).
+  2. [`isRealNonFakeEmail`](server/src/utils/sanitize.ts) and [`verifyEmailDomainExists`](server/src/utils/sanitize.ts) reject disposable/placeholder domains and verify DNS MX / RFC 5321 A records for real email domains.
+- **Proof tests**:
+  - `server/tests/auth.test.ts`: `"rejects fake/placeholder names, disposable email domains, and fake email local-parts"`
