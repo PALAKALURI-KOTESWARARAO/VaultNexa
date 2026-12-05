@@ -257,9 +257,29 @@ export async function verifyEmailDomainExists(
     if (Array.isArray(mx) && mx.length > 0) {
       return { valid: true };
     }
+  } catch (err) {
+    const code = (err as { code?: string })?.code;
+    if (code === 'ENOTFOUND' || code === 'NXDOMAIN') {
+      return {
+        valid: false,
+        reason: `Email domain "${domain}" does not exist or cannot receive email`,
+      };
+    }
+    if (code !== 'ENODATA') {
+      // Transient DNS/offline timeout: allow valid syntax gracefully
+      return { valid: true };
+    }
+  }
+
+  // RFC 5321 fallback: check A record if MX records were empty/ENODATA
+  try {
+    const addrs = await withTimeout(dns.resolve4(domain), 2000);
+    if (Array.isArray(addrs) && addrs.length > 0) {
+      return { valid: true };
+    }
     return {
       valid: false,
-      reason: `Email domain "${domain}" cannot receive email (no MX records found)`,
+      reason: `Email domain "${domain}" cannot receive email`,
     };
   } catch (err) {
     const code = (err as { code?: string })?.code;
@@ -269,7 +289,6 @@ export async function verifyEmailDomainExists(
         reason: `Email domain "${domain}" does not exist or cannot receive email`,
       };
     }
-    // On transient network/offline timeouts (ETIMEOUT, EAI_AGAIN, ESERVFAIL), fall back gracefully
     return { valid: true };
   }
 }

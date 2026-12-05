@@ -324,5 +324,16 @@ describe('Authentication & Server-Side Sessions', () => {
         })
         .expect(400);
     }
+
+    // Genuine original email IDs and real names are accepted
+    const realRes = await request(ctx.app)
+      .post('/api/auth/register')
+      .send({
+        email: 'koteswararao.p@gmail.com',
+        name: 'Koteswara Rao',
+        password: 'StrongPassword123!',
+      })
+      .expect(201);
+    expect(realRes.body.user.email).toBe('koteswararao.p@gmail.com');
   });
 });
