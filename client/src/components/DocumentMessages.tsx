@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { api, ApiError, type DocumentMessage } from '../api/client';
 import { useAuth } from '../context/AuthContext';
+import { UserAvatar } from './UserAvatar';
 
 interface DocumentMessagesProps {
   documentId: string;
@@ -155,6 +156,7 @@ export function DocumentMessages({ documentId }: DocumentMessagesProps) {
                 className={`message-bubble ${isMine ? 'is-mine' : 'is-theirs'}`}
               >
                 <div className="message-meta">
+                  <UserAvatar userId={msg.senderId} name={msg.senderName} size="sm" />
                   <span className="message-sender">
                     {isMine ? 'You' : msg.senderName}
                   </span>

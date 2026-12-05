@@ -6,6 +6,7 @@ export interface User {
   email: string;
   name: string;
   role: UserRole;
+  hasAvatar?: boolean;
   createdAt: string;
 }
 
@@ -135,6 +136,21 @@ export const api = {
       method: 'POST',
       body: JSON.stringify(body),
     }),
+  updateProfile: (name: string) =>
+    requestJson<{ user: User }>('/api/auth/profile', {
+      method: 'PATCH',
+      body: JSON.stringify({ name }),
+    }),
+  uploadAvatar: (file: File) => {
+    const fd = new FormData();
+    fd.append('avatar', file);
+    return requestJson<{ user: User }>('/api/auth/profile/avatar', {
+      method: 'POST',
+      body: fd,
+    });
+  },
+  removeAvatar: () =>
+    requestJson<{ user: User }>('/api/auth/profile/avatar', { method: 'DELETE' }),
   logout: () => requestJson<{ ok: boolean }>('/api/auth/logout', { method: 'POST' }),
 
   listOwned: () => requestJson<{ documents: DocumentItem[] }>('/api/documents/owned'),

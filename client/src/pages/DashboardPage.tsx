@@ -158,12 +158,19 @@ export function DashboardPage() {
   return (
     <div className="container stack-lg">
       <div className="dashboard-hero">
-        <div className="dashboard-hero-copy">
-          <span className="hero-kicker">VaultNexa Workspace</span>
-          <h1 className="page-title">Document Vault</h1>
-          <p className="muted small">
-            Upload private files, share with scoped permissions, exchange messages, and inspect server-verified trails.
-          </p>
+        <div className="dashboard-hero-left">
+          <img
+            src="/trustvault-model.jpg"
+            alt="TrustVault Vault Emblem"
+            className="hero-model-thumb"
+          />
+          <div className="dashboard-hero-copy">
+            <span className="hero-kicker">VaultNexa · TrustVault</span>
+            <h1 className="page-title">Document Vault</h1>
+            <p className="muted small">
+              Upload private files, share with scoped permissions, exchange messages, and inspect server-verified trails.
+            </p>
+          </div>
         </div>
         <Link to="/audit" className="btn btn-sm btn-secondary">
           View My Audit Trail &rarr;

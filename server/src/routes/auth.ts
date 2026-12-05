@@ -1,17 +1,23 @@
 import { Router } from 'express';
 import rateLimit from 'express-rate-limit';
+import multer from 'multer';
 import { z } from 'zod';
 import type { AppConfig } from '../config/env.js';
 import type { DbPool } from '../db/pool.js';
 import { createRequireAuth, SESSION_COOKIE_NAME } from '../middleware/auth.js';
+import { HttpError } from '../middleware/errorHandler.js';
 import { validateBody } from '../middleware/validate.js';
 import {
+  getUserAvatar,
   loginUser,
   logoutSession,
   registerUser,
+  removeProfileAvatar,
   requestPasswordReset,
   resetPasswordWithToken,
   searchColleagues,
+  updateProfileAvatar,
+  updateProfileName,
 } from '../services/authService.js';
 
 const registerSchema = z
@@ -42,9 +48,23 @@ const resetPasswordSchema = z
   })
   .strict();
 
+const updateProfileSchema = z
+  .object({
+    name: z.string().trim().min(2).max(100),
+  })
+  .strict();
+
 export function createAuthRouter(db: DbPool, config: AppConfig): Router {
   const router = Router();
   const requireAuth = createRequireAuth(db);
+
+  const avatarUpload = multer({
+    storage: multer.memoryStorage(),
+    limits: {
+      fileSize: 2 * 1024 * 1024, // 2 MiB max avatar
+      files: 1,
+    },
+  });
 
   const authLimiter = rateLimit({
     windowMs: 15 * 60 * 1000,
@@ -182,6 +202,69 @@ export function createAuthRouter(db: DbPool, config: AppConfig): Router {
       const q = typeof req.query.q === 'string' ? req.query.q : '';
       const colleagues = await searchColleagues(db, req.user!.id, q);
       res.status(200).json({ colleagues });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.patch(
+    '/profile',
+    requireAuth,
+    validateBody(updateProfileSchema),
+    async (req, res, next) => {
+      try {
+        const user = await updateProfileName(db, req.user!.id, req.body.name);
+        res.status(200).json({ user });
+      } catch (err) {
+        next(err);
+      }
+    }
+  );
+
+  router.post(
+    '/profile/avatar',
+    requireAuth,
+    avatarUpload.single('avatar'),
+    async (req, res, next) => {
+      try {
+        if (!req.file) {
+          throw new HttpError(400, 'An image file named "avatar" is required', 'MISSING_FILE');
+        }
+        const user = await updateProfileAvatar(
+          db,
+          req.user!.id,
+          req.file.buffer,
+          req.file.mimetype
+        );
+        res.status(200).json({ user });
+      } catch (err) {
+        next(err);
+      }
+    }
+  );
+
+  router.delete('/profile/avatar', requireAuth, async (req, res, next) => {
+    try {
+      const user = await removeProfileAvatar(db, req.user!.id);
+      res.status(200).json({ user });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.get('/avatar/:userId', requireAuth, async (req, res, next) => {
+    try {
+      const userId = Array.isArray(req.params.userId)
+        ? (req.params.userId[0] ?? '')
+        : (req.params.userId ?? '');
+      const avatar = await getUserAvatar(db, userId);
+      if (!avatar) {
+        throw new HttpError(404, 'Avatar not found', 'AVATAR_NOT_FOUND');
+      }
+      res.setHeader('Content-Type', avatar.mimeType);
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.setHeader('Cache-Control', 'no-store, private');
+      res.status(200).send(avatar.content);
     } catch (err) {
       next(err);
     }

@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import type { DbPool } from '../db/pool.js';
 import { HttpError } from '../middleware/errorHandler.js';
+import { isValidUuid, normalizeMimeType } from '../utils/sanitize.js';
 import { appendAuditEntryInTx } from './auditService.js';
 import { generateOpaqueToken, hashPassword, sha256Hex, verifyPassword } from './cryptoService.js';
 
@@ -11,6 +12,7 @@ export interface PublicUser {
   email: string;
   name: string;
   role: UserRole;
+  hasAvatar: boolean;
   createdAt: string;
 }
 
@@ -32,6 +34,7 @@ interface DbUserRow {
   name: string;
   password_hash: string;
   role: UserRole;
+  has_avatar?: boolean;
   created_at: Date | string;
 }
 
@@ -39,12 +42,15 @@ interface DbUserRow {
 const DUMMY_SCRYPT_HASH =
   'scrypt:16384:8:1:00112233445566778899aabbccddeeff:' + '00'.repeat(64);
 
-function toPublicUser(row: Pick<DbUserRow, 'id' | 'email' | 'name' | 'role' | 'created_at'>): PublicUser {
+function toPublicUser(
+  row: Pick<DbUserRow, 'id' | 'email' | 'name' | 'role' | 'has_avatar' | 'created_at'>
+): PublicUser {
   return {
     id: row.id,
     email: row.email,
     name: row.name,
     role: row.role,
+    hasAvatar: Boolean(row.has_avatar),
     createdAt:
       row.created_at instanceof Date
         ? row.created_at.toISOString()
@@ -113,7 +119,11 @@ export async function loginUser(
 ): Promise<AuthSessionResult> {
   const email = input.email.trim().toLowerCase();
   const result = await db.query<DbUserRow>(
-    'SELECT id, email, name, password_hash, role, created_at FROM users WHERE email = $1',
+    `SELECT id, email, name, password_hash, role,
+            (avatar_data IS NOT NULL) AS has_avatar,
+            created_at
+     FROM users
+     WHERE email = $1`,
     [email]
   );
 
@@ -177,7 +187,9 @@ export async function authenticateSession(
 
   const tokenHash = sha256Hex(rawToken);
   const result = await db.query<DbUserRow>(
-    `SELECT u.id, u.email, u.name, u.role, u.created_at
+    `SELECT u.id, u.email, u.name, u.role,
+            (u.avatar_data IS NOT NULL) AS has_avatar,
+            u.created_at
      FROM sessions s
      INNER JOIN users u ON u.id = s.user_id
      WHERE s.token_hash = $1 AND s.expires_at > NOW()`,
@@ -349,4 +361,92 @@ export async function resetPasswordWithToken(
       details: { sessionsRevoked: true },
     });
   });
+}
+
+const ALLOWED_AVATAR_MIMES = new Set(['image/png', 'image/jpeg', 'image/jpg', 'image/webp']);
+
+export async function updateProfileName(
+  db: DbPool,
+  userId: string,
+  rawName: string
+): Promise<PublicUser> {
+  const name = rawName.trim();
+  const res = await db.query<DbUserRow>(
+    `UPDATE users
+     SET name = $1
+     WHERE id = $2
+     RETURNING id, email, name, role, (avatar_data IS NOT NULL) AS has_avatar, created_at`,
+    [name, userId]
+  );
+  if (res.rows.length === 0) {
+    throw new HttpError(404, 'User not found', 'USER_NOT_FOUND');
+  }
+  return toPublicUser(res.rows[0]);
+}
+
+export async function updateProfileAvatar(
+  db: DbPool,
+  userId: string,
+  buffer: Buffer,
+  rawMime: string | undefined
+): Promise<PublicUser> {
+  const mime = normalizeMimeType(rawMime);
+  if (!ALLOWED_AVATAR_MIMES.has(mime)) {
+    throw new HttpError(
+      400,
+      'Profile photo must be a PNG, JPEG, or WebP image',
+      'INVALID_AVATAR_TYPE'
+    );
+  }
+  if (buffer.length === 0) {
+    throw new HttpError(400, 'Avatar image cannot be empty', 'EMPTY_FILE');
+  }
+  const storedMime = mime === 'image/jpg' ? 'image/jpeg' : mime;
+
+  const res = await db.query<DbUserRow>(
+    `UPDATE users
+     SET avatar_data = $1, avatar_mime = $2
+     WHERE id = $3
+     RETURNING id, email, name, role, (avatar_data IS NOT NULL) AS has_avatar, created_at`,
+    [buffer, storedMime, userId]
+  );
+  if (res.rows.length === 0) {
+    throw new HttpError(404, 'User not found', 'USER_NOT_FOUND');
+  }
+  return toPublicUser(res.rows[0]);
+}
+
+export async function removeProfileAvatar(db: DbPool, userId: string): Promise<PublicUser> {
+  const res = await db.query<DbUserRow>(
+    `UPDATE users
+     SET avatar_data = NULL, avatar_mime = NULL
+     WHERE id = $1
+     RETURNING id, email, name, role, (avatar_data IS NOT NULL) AS has_avatar, created_at`,
+    [userId]
+  );
+  if (res.rows.length === 0) {
+    throw new HttpError(404, 'User not found', 'USER_NOT_FOUND');
+  }
+  return toPublicUser(res.rows[0]);
+}
+
+export async function getUserAvatar(
+  db: DbPool,
+  userId: string
+): Promise<{ content: Buffer; mimeType: string } | null> {
+  if (!isValidUuid(userId)) {
+    return null;
+  }
+  const res = await db.query<{ avatar_data: Buffer | null; avatar_mime: string | null }>(
+    'SELECT avatar_data, avatar_mime FROM users WHERE id = $1',
+    [userId]
+  );
+  const row = res.rows[0];
+  if (!row || !row.avatar_data || !row.avatar_mime) {
+    return null;
+  }
+  return {
+    content: Buffer.from(row.avatar_data),
+    mimeType: row.avatar_mime,
+  };
 }

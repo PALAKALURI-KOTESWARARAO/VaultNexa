@@ -146,4 +146,45 @@ describe('Authentication & Server-Side Sessions', () => {
     expect(logs.rows.map((r) => r.action)).toContain('PASSWORD_RESET_REQUEST');
     expect(logs.rows.map((r) => r.action)).toContain('PASSWORD_RESET');
   });
+
+  it('supports uploading/fetching/removing raster profile avatar and blocks SVG avatars', async () => {
+    const { agent, userId } = await ctx.registerAndLogin({
+      email: 'eva@example.com',
+      name: 'Eva',
+    });
+
+    // Reject SVG avatar (stored XSS defense)
+    await agent
+      .post('/api/auth/profile/avatar')
+      .attach('avatar', Buffer.from('<svg><script>alert(1)</script></svg>'), {
+        filename: 'evil.svg',
+        contentType: 'image/svg+xml',
+      })
+      .expect(400);
+
+    // Upload PNG avatar
+    const pngBytes = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 1]);
+    const upRes = await agent
+      .post('/api/auth/profile/avatar')
+      .attach('avatar', pngBytes, { filename: 'avatar.png', contentType: 'image/png' })
+      .expect(200);
+    expect(upRes.body.user.hasAvatar).toBe(true);
+
+    // Fetch avatar authenticated
+    const imgRes = await agent.get(`/api/auth/avatar/${userId}`).expect(200);
+    expect(imgRes.headers['content-type']).toContain('image/png');
+    expect(imgRes.headers['x-content-type-options']).toBe('nosniff');
+
+    // Update display name
+    const nameRes = await agent
+      .patch('/api/auth/profile')
+      .send({ name: 'Eva Prime' })
+      .expect(200);
+    expect(nameRes.body.user.name).toBe('Eva Prime');
+
+    // Remove avatar
+    const delRes = await agent.delete('/api/auth/profile/avatar').expect(200);
+    expect(delRes.body.user.hasAvatar).toBe(false);
+    await agent.get(`/api/auth/avatar/${userId}`).expect(404);
+  });
 });

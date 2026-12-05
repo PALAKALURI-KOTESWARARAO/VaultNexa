@@ -12,16 +12,25 @@ export function AuthShowcase({ mode, title, subtitle, children }: AuthShowcasePr
   return (
     <div className="auth-stage">
       <div className="auth-split">
-        <aside className="auth-showcase" aria-label="VaultNexa Security Overview">
+        <aside className="auth-showcase" aria-label="TrustVault Security Overview">
           <div className="showcase-brand-block">
-            <div className="showcase-pill">Enterprise Document Governance</div>
-            <h2 className="showcase-headline">
-              Secure document sharing with provable access control.
-            </h2>
-            <p className="showcase-lead">
-              Built for teams that need strict server-side permissions, instant revocation, and an
-              immutable record of every access.
-            </p>
+            <div className="showcase-pill">TrustVault · Enterprise Governance</div>
+            <div className="showcase-hero-visual">
+              <img
+                src="/trustvault-model.jpg"
+                alt="TrustVault Zero-Trust Security Model"
+                className="trustvault-model-img"
+              />
+              <div>
+                <h2 className="showcase-headline">
+                  Secure document sharing with provable access control.
+                </h2>
+                <p className="showcase-lead">
+                  Strict server-side permissions, instant revocation, and an immutable record of every
+                  access.
+                </p>
+              </div>
+            </div>
           </div>
 
           <ul className="showcase-features">
