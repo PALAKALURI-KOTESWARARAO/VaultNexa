@@ -31,7 +31,7 @@ export function Navbar() {
           </span>
         </Link>
 
-        {user && (
+        {user ? (
           <nav className="nav-links" aria-label="Main navigation">
             <Link
               to="/"
@@ -61,6 +61,11 @@ export function Navbar() {
               Log out
             </button>
           </nav>
+        ) : (
+          <div className="nav-guest-badge">
+            <span className="spec-dot" aria-hidden="true" />
+            <span>Server-Side Access Control</span>
+          </div>
         )}
       </div>
     </header>

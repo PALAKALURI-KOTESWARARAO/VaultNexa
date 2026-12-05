@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 
 interface AuthShowcaseProps {
@@ -8,110 +8,115 @@ interface AuthShowcaseProps {
   children: ReactNode;
 }
 
-const SECURITY_PILLARS = [
-  {
-    id: 'g1',
-    tag: 'G1 · Zero Trust',
-    title: 'Private by Default',
-    desc: 'Every uploaded file is sealed behind UUIDv4 IDs and PostgreSQL BYTEA storage—unreachable without server-verified ownership or an active share.',
-  },
-  {
-    id: 'g2',
-    tag: 'G2 · Instant Cut-off',
-    title: 'Immediate Revocation',
-    desc: 'Revoking access invalidates both document endpoints and previously issued share links in the same database transaction.',
-  },
-  {
-    id: 'g3',
-    tag: 'G3 · Scoped Access',
-    title: 'View vs. Download',
-    desc: 'View-only recipients get sandboxed inline previews with no-store headers; download routes enforce explicit permission on the server.',
-  },
-  {
-    id: 'g5',
-    tag: 'G5 · Tamper-Evident',
-    title: 'Hash-Chained Audit',
-    desc: 'Every login, share, view, download, and revoke is locked by a PostgreSQL BEFORE UPDATE/DELETE trigger and SHA-256 chain.',
-  },
-];
-
 export function AuthShowcase({ mode, title, subtitle, children }: AuthShowcaseProps) {
-  const [activePillar, setActivePillar] = useState(0);
-  const current = SECURITY_PILLARS[activePillar];
-
   return (
     <div className="auth-stage">
       <div className="auth-split">
-        <aside className="auth-showcase" aria-label="VaultNexa Security Architecture">
-          <div className="auth-showcase-glow" aria-hidden="true" />
-
-          <div className="showcase-top">
-            <div className="vault-emblem">
-              <svg
-                viewBox="0 0 48 48"
-                width="32"
-                height="32"
-                fill="none"
-                aria-hidden="true"
-              >
-                <path
-                  d="M24 4L8 10.5V22.5C8 33.1 14.8 42.3 24 45C33.2 42.3 40 33.1 40 22.5V10.5L24 4Z"
-                  stroke="currentColor"
-                  strokeWidth="2.5"
-                  strokeLinejoin="round"
-                />
-                <circle cx="24" cy="23" r="6" stroke="currentColor" strokeWidth="2.3" />
-                <path
-                  d="M24 26V31"
-                  stroke="currentColor"
-                  strokeWidth="2.3"
-                  strokeLinecap="round"
-                />
-              </svg>
-            </div>
-            <div>
-              <div className="showcase-kicker">VaultNexa Security Gateway</div>
-              <h2 className="showcase-headline">
-                Confidential sharing where access control cannot be faked.
-              </h2>
-            </div>
+        <aside className="auth-showcase" aria-label="VaultNexa Security Overview">
+          <div className="showcase-brand-block">
+            <div className="showcase-pill">Enterprise Document Governance</div>
+            <h2 className="showcase-headline">
+              Secure document sharing with provable access control.
+            </h2>
+            <p className="showcase-lead">
+              Built for teams that need strict server-side permissions, instant revocation, and an
+              immutable record of every access.
+            </p>
           </div>
 
-          <div className="pillar-tabs" role="tablist" aria-label="Security Guarantees">
-            {SECURITY_PILLARS.map((pillar, idx) => (
-              <button
-                key={pillar.id}
-                type="button"
-                role="tab"
-                aria-selected={idx === activePillar}
-                className={`pillar-tab ${idx === activePillar ? 'is-active' : ''}`}
-                onClick={() => setActivePillar(idx)}
-              >
-                <span className="pillar-tag">{pillar.tag}</span>
-                <span className="pillar-name">{pillar.title}</span>
-              </button>
-            ))}
-          </div>
+          <ul className="showcase-features">
+            <li className="showcase-feature">
+              <span className="feature-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="18" height="18" fill="none">
+                  <rect
+                    x="5"
+                    y="11"
+                    width="14"
+                    height="10"
+                    rx="2"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                  />
+                  <path
+                    d="M8 11V7a4 4 0 0 1 8 0v4"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                  />
+                </svg>
+              </span>
+              <div>
+                <strong>Private by default</strong>
+                <p>
+                  Uploaded documents stay isolated behind UUIDv4 IDs and server-verified permissions.
+                </p>
+              </div>
+            </li>
 
-          <div className="pillar-detail" role="tabpanel">
-            <div className="pillar-detail-badge">{current.tag}</div>
-            <h3>{current.title}</h3>
-            <p>{current.desc}</p>
-          </div>
+            <li className="showcase-feature">
+              <span className="feature-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="18" height="18" fill="none">
+                  <path
+                    d="M12 2.5L4.5 5.5V11.5C4.5 16.6 7.7 21 12 22.5C16.3 21 19.5 16.6 19.5 11.5V5.5L12 2.5Z"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinejoin="round"
+                  />
+                  <path
+                    d="M9 12l2 2 4-4"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                </svg>
+              </span>
+              <div>
+                <strong>Instant revocation &amp; scoped access</strong>
+                <p>
+                  Enforce view-only vs. download on the server and cut off revoked links immediately.
+                </p>
+              </div>
+            </li>
 
-          <div className="crypto-specs">
-            <div className="spec-chip">
-              <span className="spec-dot" />
-              scrypt Passwords
-            </div>
-            <div className="spec-chip">
-              <span className="spec-dot" />
-              256-bit HttpOnly Sessions
-            </div>
-            <div className="spec-chip">
-              <span className="spec-dot" />
-              Append-Only Ledger
-            </div>
+            <li className="showcase-feature">
+              <span className="feature-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="18" height="18" fill="none">
+                  <path
+                    d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                  />
+                  <rect
+                    x="9"
+                    y="3"
+                    width="6"
+                    height="4"
+                    rx="1"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                  />
+                  <path
+                    d="M9 12h6M9 16h4"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                  />
+                </svg>
+              </span>
+              <div>
+                <strong>Tamper-evident audit ledger</strong>
+                <p>
+                  Every login, share, view, download, and revoke is locked by a PostgreSQL trigger and
+                  SHA-256 chain.
+                </p>
+              </div>
+            </li>
+          </ul>
+
+          <div className="showcase-footer-bar">
+            <span className="spec-dot" aria-hidden="true" />
+            <span>scrypt Hashing &middot; HttpOnly Sessions &middot; Append-Only Audit</span>
           </div>
         </aside>
 
@@ -141,7 +146,8 @@ export function AuthShowcase({ mode, title, subtitle, children }: AuthShowcasePr
           </div>
 
           <div className="auth-security-note">
-            Server-side sessions &middot; Self-registration provisions standard <code>user</code> access
+            Protected by server-side session cookies &middot; New accounts receive standard{' '}
+            <code>user</code> privileges
           </div>
         </section>
       </div>
