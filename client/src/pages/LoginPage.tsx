@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { api, ApiError } from '../api/client';
+import { AuthShowcase } from '../components/AuthShowcase';
 import { useAuth } from '../context/AuthContext';
 
 export function LoginPage() {
@@ -11,6 +12,7 @@ export function LoginPage() {
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
@@ -30,49 +32,56 @@ export function LoginPage() {
   }
 
   return (
-    <div className="auth-wrapper">
-      <div className="card auth-card">
-        <h1>Sign in to VaultNexa</h1>
-        <p className="muted">
-          Server-enforced document access control &amp; tamper-evident audit logging.
-        </p>
+    <AuthShowcase
+      mode="login"
+      title="Welcome back to your vault"
+      subtitle="Authenticate to access your private documents, shared workspaces, and verified audit logs."
+    >
+      {error && <div className="alert alert-error">{error}</div>}
 
-        {error && <div className="alert alert-error">{error}</div>}
+      <form onSubmit={handleSubmit} className="form">
+        <label className="field">
+          <span>Work Email</span>
+          <input
+            type="email"
+            required
+            autoComplete="email"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            placeholder="you@company.com"
+          />
+        </label>
 
-        <form onSubmit={handleSubmit} className="form">
-          <label className="field">
-            <span>Email</span>
+        <label className="field">
+          <span>Password</span>
+          <div className="password-input-wrap">
             <input
-              type="email"
-              required
-              autoComplete="email"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              placeholder="you@company.com"
-            />
-          </label>
-
-          <label className="field">
-            <span>Password</span>
-            <input
-              type="password"
+              type={showPassword ? 'text' : 'password'}
               required
               autoComplete="current-password"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               placeholder="Enter your password"
             />
-          </label>
+            <button
+              type="button"
+              className="password-toggle"
+              onClick={() => setShowPassword((prev) => !prev)}
+              aria-label={showPassword ? 'Hide password' : 'Show password'}
+            >
+              {showPassword ? 'Hide' : 'Show'}
+            </button>
+          </div>
+        </label>
 
-          <button type="submit" className="btn btn-primary" disabled={submitting}>
-            {submitting ? 'Signing in…' : 'Sign in'}
-          </button>
-        </form>
+        <button type="submit" className="btn btn-primary btn-lg" disabled={submitting}>
+          {submitting ? 'Verifying session…' : 'Unlock Vault'}
+        </button>
+      </form>
 
-        <p className="auth-footer">
-          Don&apos;t have an account? <Link to="/register">Create an account</Link>
-        </p>
-      </div>
-    </div>
+      <p className="auth-footer">
+        New to VaultNexa? <Link to="/register">Create a secure account &rarr;</Link>
+      </p>
+    </AuthShowcase>
   );
 }
