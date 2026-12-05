@@ -38,6 +38,7 @@
    ```env
    DATABASE_URL=postgresql://postgres:postgres@localhost:5432/vaultnexa
    ```
+   *(For quick local testing without installing PostgreSQL, you can temporarily use `DATABASE_URL=pglite://.vaultnexa-pgdata`, which runs an embedded disk-persisted PostgreSQL cluster. Always use a full PostgreSQL server URL for production deployment.)*
 
 3. **Run database migrations**:
    ```bash

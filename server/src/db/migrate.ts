@@ -35,7 +35,11 @@ export async function runMigrations(db: DbPool): Promise<string[]> {
     }
     const sql = await fs.readFile(path.join(MIGRATIONS_DIR, file), 'utf8');
     await db.withTransaction(async (tx) => {
-      await tx.query(sql);
+      if (tx.execScript) {
+        await tx.execScript(sql);
+      } else {
+        await tx.query(sql);
+      }
       await tx.query('INSERT INTO schema_migrations (id) VALUES ($1) ON CONFLICT DO NOTHING', [
         file,
       ]);

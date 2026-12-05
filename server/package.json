@@ -13,6 +13,7 @@
     "test": "node ../node_modules/vitest/vitest.mjs run"
   },
   "dependencies": {
+    "@electric-sql/pglite": "^0.2.17",
     "cookie-parser": "^1.4.7",
     "cors": "^2.8.5",
     "dotenv": "^16.4.7",
@@ -24,7 +25,6 @@
     "zod": "^3.24.2"
   },
   "devDependencies": {
-    "@electric-sql/pglite": "^0.2.17",
     "@types/cookie-parser": "^1.4.8",
     "@types/cors": "^2.8.17",
     "@types/express": "^5.0.0",

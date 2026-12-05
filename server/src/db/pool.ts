@@ -1,3 +1,4 @@
+import { PGlite } from '@electric-sql/pglite';
 import pg from 'pg';
 
 export interface QueryResult<T = Record<string, unknown>> {
@@ -7,6 +8,7 @@ export interface QueryResult<T = Record<string, unknown>> {
 
 export interface DbQueryable {
   query<T = Record<string, unknown>>(text: string, params?: unknown[]): Promise<QueryResult<T>>;
+  execScript?(sql: string): Promise<void>;
 }
 
 export interface DbPool extends DbQueryable {
@@ -14,11 +16,52 @@ export interface DbPool extends DbQueryable {
   close(): Promise<void>;
 }
 
+function createPgliteAdapter(dataDir?: string): DbPool {
+  const client = dataDir ? new PGlite(dataDir) : new PGlite();
+
+  const wrap = (runner: {
+    query: <T>(sql: string, params?: unknown[]) => Promise<{ rows: T[]; affectedRows?: number }>;
+    exec: (sql: string) => Promise<unknown>;
+  }): DbQueryable => ({
+    async query<T = Record<string, unknown>>(
+      text: string,
+      params?: unknown[]
+    ): Promise<QueryResult<T>> {
+      await client.waitReady;
+      const res = await runner.query<T>(text, params);
+      return {
+        rows: res.rows,
+        rowCount: res.affectedRows ?? res.rows.length,
+      };
+    },
+    async execScript(sql: string): Promise<void> {
+      await client.waitReady;
+      await runner.exec(sql);
+    },
+  });
+
+  return {
+    ...wrap(client),
+    async withTransaction<T>(fn: (txClient: DbQueryable) => Promise<T>): Promise<T> {
+      await client.waitReady;
+      return client.transaction(async (tx) => fn(wrap(tx)));
+    },
+    async close(): Promise<void> {
+      await client.close();
+    },
+  };
+}
+
 export function createPgPool(databaseUrl: string, ssl: boolean): DbPool {
   if (!databaseUrl) {
     throw new Error(
       'DATABASE_URL is required. Copy .env.example to .env and provide a PostgreSQL connection string.'
     );
+  }
+
+  if (databaseUrl.startsWith('pglite://')) {
+    const target = databaseUrl.slice('pglite://'.length).trim();
+    return createPgliteAdapter(target || undefined);
   }
 
   const pool = new pg.Pool({
@@ -37,6 +80,9 @@ export function createPgPool(databaseUrl: string, ssl: boolean): DbPool {
         rowCount: res.rowCount,
       };
     },
+    async execScript(sql: string): Promise<void> {
+      await pool.query(sql);
+    },
     async withTransaction<T>(fn: (client: DbQueryable) => Promise<T>): Promise<T> {
       const client = await pool.connect();
       try {
@@ -48,6 +94,9 @@ export function createPgPool(databaseUrl: string, ssl: boolean): DbPool {
               rows: res.rows as R[],
               rowCount: res.rowCount,
             };
+          },
+          async execScript(sql: string): Promise<void> {
+            await client.query(sql);
           },
         });
         await client.query('COMMIT');
