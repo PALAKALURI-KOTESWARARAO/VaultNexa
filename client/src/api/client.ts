@@ -122,6 +122,19 @@ export const api = {
       method: 'POST',
       body: JSON.stringify(body),
     }),
+  forgotPassword: (email: string) =>
+    requestJson<{ ok: boolean; message: string; devResetPath?: string }>(
+      '/api/auth/forgot-password',
+      {
+        method: 'POST',
+        body: JSON.stringify({ email }),
+      }
+    ),
+  resetPassword: (body: { token: string; password: string }) =>
+    requestJson<{ ok: boolean; message: string }>('/api/auth/reset-password', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
   logout: () => requestJson<{ ok: boolean }>('/api/auth/logout', { method: 'POST' }),
 
   listOwned: () => requestJson<{ documents: DocumentItem[] }>('/api/documents/owned'),

@@ -8,6 +8,8 @@ export type AuditAction =
   | 'LOGIN'
   | 'LOGIN_FAILED'
   | 'LOGOUT'
+  | 'PASSWORD_RESET_REQUEST'
+  | 'PASSWORD_RESET'
   | 'UPLOAD'
   | 'SHARE'
   | 'REVOKE'

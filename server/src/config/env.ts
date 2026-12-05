@@ -16,6 +16,7 @@ export interface AppConfig {
   clientOrigin: string;
   sessionTtlHours: number;
   maxUploadBytes: number;
+  devShowResetLink: boolean;
 }
 
 export function loadConfig(): AppConfig {
@@ -40,5 +41,6 @@ export function loadConfig(): AppConfig {
     clientOrigin: process.env.CLIENT_ORIGIN ?? 'http://localhost:5173',
     sessionTtlHours,
     maxUploadBytes: 25 * 1024 * 1024, // 25 MiB hard limit
+    devShowResetLink: nodeEnv !== 'production' && process.env.DEV_SHOW_RESET_LINK === 'true',
   };
 }

@@ -53,7 +53,12 @@ export function LoginPage() {
         </label>
 
         <label className="field">
-          <span>Password</span>
+          <div className="field-label-row">
+            <span>Password</span>
+            <Link to="/forgot-password" className="field-aux-link">
+              Forgot password?
+            </Link>
+          </div>
           <div className="password-input-wrap">
             <input
               type={showPassword ? 'text' : 'password'}

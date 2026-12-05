@@ -1,8 +1,8 @@
 :root {
-  --bg: #f8fafc;
+  --bg: #f3f6fb;
   --surface: #ffffff;
   --surface-muted: #f1f5f9;
-  --surface-hover: #f8fafc;
+  --surface-hover: #f8fbff;
   --border: #e2e8f0;
   --border-strong: #cbd5e1;
 
@@ -14,6 +14,10 @@
   --primary-hover: #1d4ed8;
   --primary-soft: #eff6ff;
   --primary-border: #bfdbfe;
+
+  --indigo-soft: #eef2ff;
+  --indigo: #4338ca;
+  --indigo-border: #c7d2fe;
 
   --teal: #0f766e;
   --teal-soft: #f0fdfa;
@@ -46,7 +50,14 @@
 body {
   margin: 0;
   font-family: 'Segoe UI', system-ui, -apple-system, Roboto, Helvetica, Arial, sans-serif;
-  background: var(--bg);
+  background-color: var(--bg);
+  background-image:
+    radial-gradient(at 8% 6%, rgba(37, 99, 235, 0.085) 0px, transparent 42%),
+    radial-gradient(at 92% 10%, rgba(13, 148, 136, 0.075) 0px, transparent 40%),
+    radial-gradient(at 52% 94%, rgba(79, 70, 229, 0.06) 0px, transparent 48%),
+    radial-gradient(rgba(15, 23, 42, 0.035) 1px, transparent 1px);
+  background-size: 100% 100%, 100% 100%, 100% 100%, 26px 26px;
+  background-attachment: fixed;
   color: var(--text);
   line-height: 1.55;
   -webkit-font-smoothing: antialiased;
@@ -222,7 +233,8 @@ code {
 }
 
 .card {
-  background: var(--surface);
+  background: rgba(255, 255, 255, 0.94);
+  backdrop-filter: blur(8px);
   border: 1px solid var(--border);
   border-radius: var(--radius);
   padding: 1.4rem 1.5rem;
@@ -230,8 +242,8 @@ code {
 }
 
 .upload-card {
-  background: linear-gradient(180deg, #ffffff 0%, #fafcff 100%);
-  border-color: #dbeafe;
+  background: linear-gradient(135deg, rgba(255, 255, 255, 0.98) 0%, rgba(239, 246, 255, 0.65) 100%);
+  border-color: #cfe0ff;
 }
 
 .card-header {
@@ -840,6 +852,40 @@ select:focus {
   background: var(--surface-muted);
   color: var(--muted);
   border-color: var(--border);
+}
+
+.action-password_reset_request,
+.action-password_reset {
+  background: var(--indigo-soft);
+  color: var(--indigo);
+  border-color: var(--indigo-border);
+}
+
+.field-label-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.field-aux-link {
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--primary);
+}
+
+.dev-reset-box {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+  padding: 0.72rem 0.9rem;
+  border-radius: var(--radius-sm);
+  background: var(--indigo-soft);
+  border: 1px solid var(--indigo-border);
+  color: var(--indigo);
+  margin-bottom: 0.5rem;
 }
 
 /* ---------- Tables ---------- */

@@ -9,6 +9,8 @@ import {
   loginUser,
   logoutSession,
   registerUser,
+  requestPasswordReset,
+  resetPasswordWithToken,
   searchColleagues,
 } from '../services/authService.js';
 
@@ -24,6 +26,19 @@ const loginSchema = z
   .object({
     email: z.string().trim().email().max(254),
     password: z.string().min(1).max(128),
+  })
+  .strict();
+
+const forgotPasswordSchema = z
+  .object({
+    email: z.string().trim().email().max(254),
+  })
+  .strict();
+
+const resetPasswordSchema = z
+  .object({
+    token: z.string().trim().min(16).max(256),
+    password: z.string().min(8).max(128),
   })
   .strict();
 
@@ -108,6 +123,59 @@ export function createAuthRouter(db: DbPool, config: AppConfig): Router {
   router.get('/me', requireAuth, (req, res) => {
     res.status(200).json({ user: req.user });
   });
+
+  router.post(
+    '/forgot-password',
+    authLimiter,
+    validateBody(forgotPasswordSchema),
+    async (req, res, next) => {
+      try {
+        const result = await requestPasswordReset(db, req.body.email);
+        const resetPath = result.rawToken
+          ? `/reset-password?token=${encodeURIComponent(result.rawToken)}`
+          : null;
+
+        if (resetPath && config.nodeEnv !== 'test') {
+          console.info(
+            `[VaultNexa Password Reset] Email: ${result.email} | Link: ${config.clientOrigin}${resetPath}`
+          );
+        }
+
+        // Uniform response prevents account enumeration; dev preview link is never exposed in production
+        res.status(200).json({
+          ok: true,
+          message:
+            'If an account exists for that email address, a password reset link has been issued (valid for 15 minutes).',
+          ...(config.devShowResetLink && resetPath ? { devResetPath: resetPath } : {}),
+        });
+      } catch (err) {
+        next(err);
+      }
+    }
+  );
+
+  router.post(
+    '/reset-password',
+    authLimiter,
+    validateBody(resetPasswordSchema),
+    async (req, res, next) => {
+      try {
+        await resetPasswordWithToken(db, req.body.token, req.body.password);
+        res.clearCookie(SESSION_COOKIE_NAME, {
+          httpOnly: true,
+          sameSite: 'lax',
+          secure: config.isProd,
+          path: '/',
+        });
+        res.status(200).json({
+          ok: true,
+          message: 'Your password has been updated. All previous sessions have been signed out.',
+        });
+      } catch (err) {
+        next(err);
+      }
+    }
+  );
 
   router.get('/colleagues', requireAuth, async (req, res, next) => {
     try {

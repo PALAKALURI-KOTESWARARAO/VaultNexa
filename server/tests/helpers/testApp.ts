@@ -36,7 +36,8 @@ export async function createTestContext(): Promise<TestContext> {
     pgSsl: false,
     clientOrigin: 'http://localhost:5173',
     sessionTtlHours: 24,
-    maxUploadBytes: 10 * 1024 * 1024,
+    maxUploadBytes: 25 * 1024 * 1024,
+    devShowResetLink: false,
   };
 
   const app = createApp(db, config);

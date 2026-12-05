@@ -251,3 +251,102 @@ export async function searchColleagues(
   );
   return res.rows;
 }
+
+const RESET_TOKEN_TTL_MINUTES = 15;
+
+export async function requestPasswordReset(
+  db: DbPool,
+  rawEmail: string
+): Promise<{ rawToken: string | null; email: string }> {
+  const email = rawEmail.trim().toLowerCase();
+  const userRes = await db.query<{ id: string; email: string }>(
+    'SELECT id, email FROM users WHERE email = $1',
+    [email]
+  );
+  const user = userRes.rows[0];
+  if (!user) {
+    return { rawToken: null, email };
+  }
+
+  const rawToken = generateOpaqueToken(32);
+  const tokenHash = sha256Hex(rawToken);
+  const expiresAt = new Date(Date.now() + RESET_TOKEN_TTL_MINUTES * 60 * 1000);
+
+  await db.withTransaction(async (tx) => {
+    // Invalidate any prior unused reset tokens for this user
+    await tx.query(
+      'UPDATE password_reset_tokens SET used_at = NOW() WHERE user_id = $1 AND used_at IS NULL',
+      [user.id]
+    );
+
+    await tx.query(
+      `INSERT INTO password_reset_tokens (id, user_id, token_hash, expires_at)
+       VALUES ($1, $2, $3, $4)`,
+      [crypto.randomUUID(), user.id, tokenHash, expiresAt.toISOString()]
+    );
+
+    await appendAuditEntryInTx(tx, {
+      actorId: user.id,
+      actorEmail: user.email,
+      action: 'PASSWORD_RESET_REQUEST',
+      details: { expiresInMinutes: RESET_TOKEN_TTL_MINUTES },
+    });
+  });
+
+  return { rawToken, email: user.email };
+}
+
+export async function resetPasswordWithToken(
+  db: DbPool,
+  rawToken: string,
+  newPassword: string
+): Promise<void> {
+  if (!rawToken || rawToken.length < 16) {
+    throw new HttpError(400, 'Invalid or expired password reset link', 'INVALID_RESET_TOKEN');
+  }
+
+  const tokenHash = sha256Hex(rawToken);
+  const newPasswordHash = await hashPassword(newPassword);
+
+  await db.withTransaction(async (tx) => {
+    const tokenRes = await tx.query<{
+      id: string;
+      user_id: string;
+      email: string;
+    }>(
+      `UPDATE password_reset_tokens prt
+       SET used_at = NOW()
+       FROM users u
+       WHERE prt.user_id = u.id
+         AND prt.token_hash = $1
+         AND prt.used_at IS NULL
+         AND prt.expires_at > NOW()
+       RETURNING prt.id, prt.user_id, u.email`,
+      [tokenHash]
+    );
+
+    const consumed = tokenRes.rows[0];
+    if (!consumed) {
+      throw new HttpError(
+        400,
+        'This password reset link is invalid or has expired',
+        'INVALID_RESET_TOKEN'
+      );
+    }
+
+    await tx.query('UPDATE users SET password_hash = $1 WHERE id = $2', [
+      newPasswordHash,
+      consumed.user_id,
+    ]);
+
+    // Revoke all active server-side sessions immediately on password reset
+    await tx.query('DELETE FROM sessions WHERE user_id = $1', [consumed.user_id]);
+
+    await appendAuditEntryInTx(tx, {
+      actorId: consumed.user_id,
+      actorEmail: consumed.email,
+      action: 'PASSWORD_RESET',
+      details: { sessionsRevoked: true },
+    });
+  });
+}

@@ -1,5 +1,6 @@
 import request from 'supertest';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { requestPasswordReset } from '../src/services/authService.js';
 import { createTestContext, type TestContext } from './helpers/testApp.js';
 
 describe('Authentication & Server-Side Sessions', () => {
@@ -87,5 +88,62 @@ describe('Authentication & Server-Side Sessions', () => {
       'SELECT action FROM audit_logs ORDER BY seq ASC'
     );
     expect(logs.rows.map((r) => r.action)).toEqual(['REGISTER', 'LOGIN_FAILED', 'LOGIN']);
+  });
+
+  it('handles forgot-password uniformly, enforces single-use reset tokens, revokes sessions, and audits reset', async () => {
+    const { agent } = await ctx.registerAndLogin({
+      email: 'dave@example.com',
+      name: 'Dave',
+      password: 'OldPassword123!',
+    });
+
+    // Uniform response for unknown vs existing email, and no token leaked in HTTP response
+    const unknownRes = await request(ctx.app)
+      .post('/api/auth/forgot-password')
+      .send({ email: 'nobody@example.com' })
+      .expect(200);
+    expect(unknownRes.body.devResetPath).toBeUndefined();
+
+    const knownHttpRes = await request(ctx.app)
+      .post('/api/auth/forgot-password')
+      .send({ email: 'dave@example.com' })
+      .expect(200);
+    expect(knownHttpRes.body.message).toBe(unknownRes.body.message);
+    expect(knownHttpRes.body.devResetPath).toBeUndefined();
+
+    // Generate token via service (simulating email delivery)
+    const issued = await requestPasswordReset(ctx.db, 'dave@example.com');
+    expect(issued.rawToken).toBeTruthy();
+
+    // Consume reset token
+    await request(ctx.app)
+      .post('/api/auth/reset-password')
+      .send({ token: issued.rawToken, password: 'NewStrongPassword456!' })
+      .expect(200);
+
+    // Token cannot be reused
+    await request(ctx.app)
+      .post('/api/auth/reset-password')
+      .send({ token: issued.rawToken, password: 'AnotherPassword789!' })
+      .expect(400);
+
+    // Existing session was revoked on password reset
+    await agent.get('/api/auth/me').expect(401);
+
+    // Old password fails, new password succeeds
+    await request(ctx.app)
+      .post('/api/auth/login')
+      .send({ email: 'dave@example.com', password: 'OldPassword123!' })
+      .expect(401);
+    await request(ctx.app)
+      .post('/api/auth/login')
+      .send({ email: 'dave@example.com', password: 'NewStrongPassword456!' })
+      .expect(200);
+
+    const logs = await ctx.db.query<{ action: string }>(
+      'SELECT action FROM audit_logs ORDER BY seq ASC'
+    );
+    expect(logs.rows.map((r) => r.action)).toContain('PASSWORD_RESET_REQUEST');
+    expect(logs.rows.map((r) => r.action)).toContain('PASSWORD_RESET');
   });
 });
