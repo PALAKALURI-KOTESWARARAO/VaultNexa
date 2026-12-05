@@ -842,7 +842,8 @@ select:focus {
 
 .action-revoke,
 .action-delete,
-.action-login_failed {
+.action-login_failed,
+.action-account_locked {
   background: var(--danger-soft);
   color: var(--danger);
   border-color: var(--danger-border);

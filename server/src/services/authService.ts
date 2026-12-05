@@ -1,7 +1,12 @@
 import crypto from 'node:crypto';
 import type { DbPool } from '../db/pool.js';
 import { HttpError } from '../middleware/errorHandler.js';
-import { isValidUuid, normalizeMimeType } from '../utils/sanitize.js';
+import {
+  isValidUuid,
+  normalizeDisplayName,
+  normalizeEmailAddress,
+  normalizeMimeType,
+} from '../utils/sanitize.js';
 import { appendAuditEntryInTx } from './auditService.js';
 import { generateOpaqueToken, hashPassword, sha256Hex, verifyPassword } from './cryptoService.js';
 
@@ -20,6 +25,7 @@ export interface SessionMeta {
   ipAddress?: string;
   userAgent?: string;
   ttlHours: number;
+  previousSessionToken?: string;
 }
 
 export interface AuthSessionResult {
@@ -35,6 +41,8 @@ interface DbUserRow {
   password_hash: string;
   role: UserRole;
   has_avatar?: boolean;
+  failed_login_attempts?: number;
+  locked_until?: Date | string | null;
   created_at: Date | string;
 }
 
@@ -58,15 +66,21 @@ function toPublicUser(
   };
 }
 
+const MAX_FAILED_LOGIN_ATTEMPTS = 5;
+const ACCOUNT_LOCKOUT_MINUTES = 5;
+
 export async function registerUser(
   db: DbPool,
   input: { email: string; name: string; password: string },
   meta: SessionMeta
 ): Promise<AuthSessionResult> {
-  const email = input.email.trim().toLowerCase();
-  const name = input.name.trim();
+  const email = normalizeEmailAddress(input.email);
+  const name = normalizeDisplayName(input.name);
 
-  const existing = await db.query<{ id: string }>('SELECT id FROM users WHERE email = $1', [email]);
+  const existing = await db.query<{ id: string }>(
+    'SELECT id FROM users WHERE LOWER(email) = LOWER($1)',
+    [email]
+  );
   if (existing.rows.length > 0) {
     throw new HttpError(409, 'An account with this email already exists', 'EMAIL_EXISTS');
   }
@@ -78,6 +92,12 @@ export async function registerUser(
   const expiresAt = new Date(Date.now() + meta.ttlHours * 60 * 60 * 1000);
 
   const user = await db.withTransaction(async (tx) => {
+    if (meta.previousSessionToken) {
+      await tx.query('DELETE FROM sessions WHERE token_hash = $1', [
+        sha256Hex(meta.previousSessionToken),
+      ]);
+    }
+
     // Role is unconditionally hardcoded to 'user' on self-registration
     const inserted = await tx.query<DbUserRow>(
       `INSERT INTO users (id, email, name, password_hash, role)
@@ -117,23 +137,69 @@ export async function loginUser(
   input: { email: string; password: string },
   meta: SessionMeta
 ): Promise<AuthSessionResult> {
-  const email = input.email.trim().toLowerCase();
+  const email = normalizeEmailAddress(input.email);
   const result = await db.query<DbUserRow>(
     `SELECT id, email, name, password_hash, role,
             (avatar_data IS NOT NULL) AS has_avatar,
+            failed_login_attempts, locked_until,
             created_at
      FROM users
-     WHERE email = $1`,
+     WHERE LOWER(email) = LOWER($1)`,
     [email]
   );
 
   const row = result.rows[0];
+  const isLocked =
+    Boolean(row?.locked_until) &&
+    new Date(row!.locked_until as string | Date).getTime() > Date.now();
+
+  if (isLocked && row) {
+    await verifyPassword(input.password, DUMMY_SCRYPT_HASH);
+    throw new HttpError(
+      429,
+      'Account temporarily locked due to multiple failed sign-in attempts. Please wait 5 minutes or reset your password.',
+      'ACCOUNT_LOCKED'
+    );
+  }
+
   const passwordValid = row
     ? await verifyPassword(input.password, row.password_hash)
     : await verifyPassword(input.password, DUMMY_SCRYPT_HASH).then(() => false);
 
   if (!row || !passwordValid) {
+    let lockedNow = false;
     await db.withTransaction(async (tx) => {
+      if (row) {
+        const nextAttempts = Number(row.failed_login_attempts ?? 0) + 1;
+        if (nextAttempts >= MAX_FAILED_LOGIN_ATTEMPTS) {
+          lockedNow = true;
+          const lockedUntil = new Date(
+            Date.now() + ACCOUNT_LOCKOUT_MINUTES * 60 * 1000
+          ).toISOString();
+          await tx.query(
+            'UPDATE users SET failed_login_attempts = 0, locked_until = $1 WHERE id = $2',
+            [lockedUntil, row.id]
+          );
+          await appendAuditEntryInTx(tx, {
+            actorId: row.id,
+            actorEmail: row.email,
+            action: 'LOGIN_FAILED',
+            details: { reason: 'invalid_password', attempts: nextAttempts },
+          });
+          await appendAuditEntryInTx(tx, {
+            actorId: row.id,
+            actorEmail: row.email,
+            action: 'ACCOUNT_LOCKED',
+            details: { lockMinutes: ACCOUNT_LOCKOUT_MINUTES },
+          });
+          return;
+        }
+        await tx.query('UPDATE users SET failed_login_attempts = $1 WHERE id = $2', [
+          nextAttempts,
+          row.id,
+        ]);
+      }
+
       await appendAuditEntryInTx(tx, {
         actorId: row?.id ?? null,
         actorEmail: email,
@@ -141,6 +207,14 @@ export async function loginUser(
         details: { reason: row ? 'invalid_password' : 'unknown_email' },
       });
     });
+
+    if (lockedNow) {
+      throw new HttpError(
+        429,
+        'Account temporarily locked due to multiple failed sign-in attempts. Please wait 5 minutes or reset your password.',
+        'ACCOUNT_LOCKED'
+      );
+    }
     throw new HttpError(401, 'Invalid email or password', 'INVALID_CREDENTIALS');
   }
 
@@ -149,6 +223,17 @@ export async function loginUser(
   const expiresAt = new Date(Date.now() + meta.ttlHours * 60 * 60 * 1000);
 
   await db.withTransaction(async (tx) => {
+    if (meta.previousSessionToken) {
+      await tx.query('DELETE FROM sessions WHERE token_hash = $1', [
+        sha256Hex(meta.previousSessionToken),
+      ]);
+    }
+
+    await tx.query(
+      'UPDATE users SET failed_login_attempts = 0, locked_until = NULL WHERE id = $1',
+      [row.id]
+    );
+
     await tx.query(
       `INSERT INTO sessions (id, user_id, token_hash, expires_at, ip_address, user_agent)
        VALUES ($1, $2, $3, $4, $5, $6)`,
@@ -346,10 +431,10 @@ export async function resetPasswordWithToken(
       );
     }
 
-    await tx.query('UPDATE users SET password_hash = $1 WHERE id = $2', [
-      newPasswordHash,
-      consumed.user_id,
-    ]);
+    await tx.query(
+      'UPDATE users SET password_hash = $1, failed_login_attempts = 0, locked_until = NULL WHERE id = $2',
+      [newPasswordHash, consumed.user_id]
+    );
 
     // Revoke all active server-side sessions immediately on password reset
     await tx.query('DELETE FROM sessions WHERE user_id = $1', [consumed.user_id]);
@@ -370,7 +455,7 @@ export async function updateProfileName(
   userId: string,
   rawName: string
 ): Promise<PublicUser> {
-  const name = rawName.trim();
+  const name = normalizeDisplayName(rawName);
   const res = await db.query<DbUserRow>(
     `UPDATE users
      SET name = $1

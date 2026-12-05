@@ -19,38 +19,64 @@ import {
   updateProfileAvatar,
   updateProfileName,
 } from '../services/authService.js';
+import {
+  isStrongPassword,
+  isValidDisplayName,
+  isValidStrictEmail,
+} from '../utils/sanitize.js';
+
+const strictEmailSchema = z
+  .string()
+  .trim()
+  .max(254)
+  .refine(isValidStrictEmail, 'Enter a valid exact email address (e.g., name@company.com)');
+
+const strictNameSchema = z
+  .string()
+  .trim()
+  .refine(
+    isValidDisplayName,
+    'Name must be 2–80 characters using letters, spaces, periods, hyphens, or apostrophes only'
+  );
+
+const strongPasswordSchema = z
+  .string()
+  .refine(
+    isStrongPassword,
+    'Password must be 8–128 characters and include uppercase, lowercase, and a number or symbol'
+  );
 
 const registerSchema = z
   .object({
-    email: z.string().trim().email().max(254),
-    name: z.string().trim().min(2).max(100),
-    password: z.string().min(8).max(128),
+    email: strictEmailSchema,
+    name: strictNameSchema,
+    password: strongPasswordSchema,
   })
   .strict();
 
 const loginSchema = z
   .object({
-    email: z.string().trim().email().max(254),
+    email: strictEmailSchema,
     password: z.string().min(1).max(128),
   })
   .strict();
 
 const forgotPasswordSchema = z
   .object({
-    email: z.string().trim().email().max(254),
+    email: strictEmailSchema,
   })
   .strict();
 
 const resetPasswordSchema = z
   .object({
     token: z.string().trim().min(16).max(256),
-    password: z.string().min(8).max(128),
+    password: strongPasswordSchema,
   })
   .strict();
 
 const updateProfileSchema = z
   .object({
-    name: z.string().trim().min(2).max(100),
+    name: strictNameSchema,
   })
   .strict();
 
@@ -97,6 +123,7 @@ export function createAuthRouter(db: DbPool, config: AppConfig): Router {
           ipAddress: req.ip,
           userAgent: req.get('user-agent'),
           ttlHours: config.sessionTtlHours,
+          previousSessionToken: req.cookies?.[SESSION_COOKIE_NAME] as string | undefined,
         });
         setSessionCookie(res, result.rawToken, result.expiresAt);
         res.status(201).json({ user: result.user });
@@ -116,6 +143,7 @@ export function createAuthRouter(db: DbPool, config: AppConfig): Router {
           ipAddress: req.ip,
           userAgent: req.get('user-agent'),
           ttlHours: config.sessionTtlHours,
+          previousSessionToken: req.cookies?.[SESSION_COOKIE_NAME] as string | undefined,
         });
         setSessionCookie(res, result.rawToken, result.expiresAt);
         res.status(200).json({ user: result.user });

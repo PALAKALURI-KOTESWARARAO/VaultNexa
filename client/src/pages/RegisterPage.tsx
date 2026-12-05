@@ -49,9 +49,36 @@ export function RegisterPage() {
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
     setError(null);
+
+    const cleanName = name.trim().replace(/\s+/g, ' ');
+    if (!/^[\p{L} .'-]{2,80}$/u.test(cleanName) || !/\p{L}.*\p{L}/u.test(cleanName)) {
+      setError(
+        'Full name must be 2–80 characters using letters, spaces, periods, hyphens, or apostrophes only.'
+      );
+      return;
+    }
+
+    const cleanEmail = email.trim().toLowerCase();
+    if (
+      cleanEmail.includes('..') ||
+      !/^[a-z0-9](?:[a-z0-9._+-]{0,62}[a-z0-9])?@[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*\.[a-z]{2,24}$/.test(
+        cleanEmail
+      )
+    ) {
+      setError('Enter a valid exact email address (for example, jane@company.com).');
+      return;
+    }
+
+    if (!strength.checks.length || !strength.checks.mixedCase || !strength.checks.numberOrSymbol) {
+      setError(
+        'Password must be at least 8 characters and include uppercase, lowercase, and a number or symbol.'
+      );
+      return;
+    }
+
     setSubmitting(true);
     try {
-      const res = await api.register({ name, email, password });
+      const res = await api.register({ name: cleanName, email: cleanEmail, password });
       setUser(res.user);
       navigate('/', { replace: true });
     } catch (err) {
@@ -76,22 +103,25 @@ export function RegisterPage() {
             type="text"
             required
             minLength={2}
-            maxLength={100}
+            maxLength={80}
             value={name}
             onChange={(e) => setName(e.target.value)}
             placeholder="Jane Doe"
           />
+          <small className="muted small">
+            Exact full name (letters, spaces, hyphens, apostrophes, or periods)
+          </small>
         </label>
 
         <label className="field">
-          <span>Email Address</span>
+          <span>Exact Email Address</span>
           <input
             type="email"
             required
             autoComplete="email"
             value={email}
             onChange={(e) => setEmail(e.target.value)}
-            placeholder="name@company.com"
+            placeholder="jane@company.com"
           />
         </label>
 

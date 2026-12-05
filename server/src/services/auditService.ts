@@ -7,6 +7,7 @@ export type AuditAction =
   | 'REGISTER'
   | 'LOGIN'
   | 'LOGIN_FAILED'
+  | 'ACCOUNT_LOCKED'
   | 'LOGOUT'
   | 'PASSWORD_RESET_REQUEST'
   | 'PASSWORD_RESET'

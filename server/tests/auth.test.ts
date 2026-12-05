@@ -187,4 +187,111 @@ describe('Authentication & Server-Side Sessions', () => {
     expect(delRes.body.user.hasAvatar).toBe(false);
     await agent.get(`/api/auth/avatar/${userId}`).expect(404);
   });
+
+  it('enforces exact name, email, strong password, case-insensitive uniqueness, and 5-attempt lockout', async () => {
+    // Reject HTML/script or numeric-only display names
+    await request(ctx.app)
+      .post('/api/auth/register')
+      .send({
+        email: 'valid@example.com',
+        name: '<script>alert(1)</script>',
+        password: 'StrongPassword123!',
+      })
+      .expect(400);
+
+    await request(ctx.app)
+      .post('/api/auth/register')
+      .send({
+        email: 'valid@example.com',
+        name: '123456',
+        password: 'StrongPassword123!',
+      })
+      .expect(400);
+
+    // Reject malformed emails
+    await request(ctx.app)
+      .post('/api/auth/register')
+      .send({
+        email: 'not-a-domain@localhost',
+        name: 'Valid Name',
+        password: 'StrongPassword123!',
+      })
+      .expect(400);
+
+    await request(ctx.app)
+      .post('/api/auth/register')
+      .send({
+        email: 'bad..dots@example.com',
+        name: 'Valid Name',
+        password: 'StrongPassword123!',
+      })
+      .expect(400);
+
+    // Reject weak passwords
+    await request(ctx.app)
+      .post('/api/auth/register')
+      .send({
+        email: 'weak@example.com',
+        name: 'Valid Name',
+        password: 'password123',
+      })
+      .expect(400);
+
+    // Valid registration normalizes extra whitespace in name and email casing
+    const okRes = await request(ctx.app)
+      .post('/api/auth/register')
+      .send({
+        email: '  Strict.User@Example.COM ',
+        name: '  Jane   O\'Connor  ',
+        password: 'StrongPassword123!',
+      })
+      .expect(201);
+    expect(okRes.body.user.email).toBe('strict.user@example.com');
+    expect(okRes.body.user.name).toBe("Jane O'Connor");
+
+    // Case-variant duplicate rejected
+    await request(ctx.app)
+      .post('/api/auth/register')
+      .send({
+        email: 'STRICT.USER@example.com',
+        name: 'Jane Two',
+        password: 'StrongPassword123!',
+      })
+      .expect(409);
+
+    // 5 failed login attempts lock the account and log ACCOUNT_LOCKED
+    for (let i = 0; i < 4; i++) {
+      await request(ctx.app)
+        .post('/api/auth/login')
+        .send({ email: 'strict.user@example.com', password: 'WrongPassword1!' })
+        .expect(401);
+    }
+    const lockRes = await request(ctx.app)
+      .post('/api/auth/login')
+      .send({ email: 'strict.user@example.com', password: 'WrongPassword1!' })
+      .expect(429);
+    expect(lockRes.body.code).toBe('ACCOUNT_LOCKED');
+
+    // Even correct password is refused while locked
+    await request(ctx.app)
+      .post('/api/auth/login')
+      .send({ email: 'strict.user@example.com', password: 'StrongPassword123!' })
+      .expect(429);
+
+    // Password reset clears lockout immediately
+    const reset = await requestPasswordReset(ctx.db, 'strict.user@example.com');
+    await request(ctx.app)
+      .post('/api/auth/reset-password')
+      .send({ token: reset.rawToken, password: 'BrandNewPassword99!' })
+      .expect(200);
+    await request(ctx.app)
+      .post('/api/auth/login')
+      .send({ email: 'strict.user@example.com', password: 'BrandNewPassword99!' })
+      .expect(200);
+
+    const logs = await ctx.db.query<{ action: string }>(
+      'SELECT action FROM audit_logs ORDER BY seq ASC'
+    );
+    expect(logs.rows.map((r) => r.action)).toContain('ACCOUNT_LOCKED');
+  });
 });

@@ -59,3 +59,43 @@ function canonicalizeValue(value: unknown): unknown {
 export function canonicalJson(value: Record<string, unknown>): string {
   return JSON.stringify(canonicalizeValue(value));
 }
+
+export function normalizeDisplayName(raw: string): string {
+  return raw.trim().replace(/\s+/g, ' ');
+}
+
+const DISPLAY_NAME_ALLOWED_REGEX = /^[\p{L} .'-]{2,80}$/u;
+const DISPLAY_NAME_MIN_LETTERS_REGEX = /\p{L}.*\p{L}/u;
+
+export function isValidDisplayName(raw: string): boolean {
+  const normalized = normalizeDisplayName(raw);
+  return (
+    DISPLAY_NAME_ALLOWED_REGEX.test(normalized) &&
+    DISPLAY_NAME_MIN_LETTERS_REGEX.test(normalized)
+  );
+}
+
+export function normalizeEmailAddress(raw: string): string {
+  return raw.trim().toLowerCase();
+}
+
+const STRICT_EMAIL_REGEX =
+  /^[a-z0-9](?:[a-z0-9._+-]{0,62}[a-z0-9])?@[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*\.[a-z]{2,24}$/;
+
+export function isValidStrictEmail(raw: string): boolean {
+  const email = normalizeEmailAddress(raw);
+  if (email.length > 254 || email.includes('..')) {
+    return false;
+  }
+  return STRICT_EMAIL_REGEX.test(email);
+}
+
+export function isStrongPassword(password: string): boolean {
+  if (password.length < 8 || password.length > 128) {
+    return false;
+  }
+  const hasLower = /[a-z]/.test(password);
+  const hasUpper = /[A-Z]/.test(password);
+  const hasNumberOrSymbol = /[0-9!@#$%^&*()_+\-=[\]{};':"\\|,.<>/?`~]/.test(password);
+  return hasLower && hasUpper && hasNumberOrSymbol;
+}

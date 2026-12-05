@@ -22,6 +22,17 @@ export function ResetPasswordPage() {
       setError('Passwords do not match.');
       return;
     }
+    if (
+      password.length < 8 ||
+      !/[a-z]/.test(password) ||
+      !/[A-Z]/.test(password) ||
+      !/[0-9!@#$%^&*()_+\-=[\]{};':"\\|,.<>/?`~]/.test(password)
+    ) {
+      setError(
+        'Password must be at least 8 characters and include uppercase, lowercase, and a number or symbol.'
+      );
+      return;
+    }
     setSubmitting(true);
     try {
       const res = await api.resetPassword({ token, password });
