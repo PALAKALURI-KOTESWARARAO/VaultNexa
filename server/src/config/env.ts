@@ -39,6 +39,6 @@ export function loadConfig(): AppConfig {
     pgSsl: process.env.PG_SSL === 'true',
     clientOrigin: process.env.CLIENT_ORIGIN ?? 'http://localhost:5173',
     sessionTtlHours,
-    maxUploadBytes: 10 * 1024 * 1024, // 10 MiB hard limit
+    maxUploadBytes: 25 * 1024 * 1024, // 25 MiB hard limit
   };
 }

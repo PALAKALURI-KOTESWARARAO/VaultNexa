@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { api, ApiError, type DocumentItem } from '../api/client';
 import { QuickShareModal } from '../components/QuickShareModal';
+import { maybeOptimizeImage } from '../utils/imageOptimizer';
 
 function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
@@ -19,10 +20,14 @@ export function DashboardPage() {
 
   const [title, setTitle] = useState('');
   const [file, setFile] = useState<File | null>(null);
+  const [previewThumb, setPreviewThumb] = useState<string | null>(null);
+  const [optimizeImages, setOptimizeImages] = useState(true);
   const [uploading, setUploading] = useState(false);
+  const [uploadStage, setUploadStage] = useState<string | null>(null);
+  const [uploadProgress, setUploadProgress] = useState(0);
 
-  const loadDocuments = useCallback(async () => {
-    setLoading(true);
+  const loadDocuments = useCallback(async (showSpinner = false) => {
+    if (showSpinner) setLoading(true);
     setError(null);
     try {
       const [ownedRes, sharedRes] = await Promise.all([api.listOwned(), api.listShared()]);
@@ -36,8 +41,18 @@ export function DashboardPage() {
   }, []);
 
   useEffect(() => {
-    void loadDocuments();
+    void loadDocuments(true);
   }, [loadDocuments]);
+
+  useEffect(() => {
+    if (!file || !file.type.startsWith('image/')) {
+      setPreviewThumb(null);
+      return;
+    }
+    const url = URL.createObjectURL(file);
+    setPreviewThumb(url);
+    return () => URL.revokeObjectURL(url);
+  }, [file]);
 
   async function handleUpload(e: FormEvent) {
     e.preventDefault();
@@ -48,23 +63,46 @@ export function DashboardPage() {
     setError(null);
     setStatusMsg(null);
     setUploading(true);
+    setUploadProgress(0);
     try {
+      let fileToSend = file;
+      let optimizedSummary = '';
+      if (optimizeImages && file.type.startsWith('image/')) {
+        setUploadStage('Optimizing image…');
+        const opt = await maybeOptimizeImage(file, true);
+        fileToSend = opt.file;
+        if (opt.wasOptimized) {
+          optimizedSummary = ` · optimized ${formatBytes(opt.originalBytes)} → ${formatBytes(opt.finalBytes)}`;
+        }
+      }
+
+      setUploadStage('Encrypting & uploading…');
       const fd = new FormData();
-      fd.append('file', file);
+      fd.append('file', fileToSend);
       if (title.trim()) {
         fd.append('title', title.trim());
       }
-      const res = await api.uploadDocument(fd);
+      const res = await api.uploadDocumentWithProgress(fd, (pct) => {
+        setUploadProgress(pct);
+        if (pct >= 100) {
+          setUploadStage('Securing in vault…');
+        }
+      });
+
       setTitle('');
       setFile(null);
       const fileInput = document.getElementById('vault-file-input') as HTMLInputElement | null;
       if (fileInput) fileInput.value = '';
-      setStatusMsg(`Uploaded "${res.document.title}" (private by default).`);
-      await loadDocuments();
+      setStatusMsg(
+        `Uploaded "${res.document.title}" (private by default${optimizedSummary}).`
+      );
+      setOwned((prev) => [res.document, ...prev.filter((d) => d.id !== res.document.id)]);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Upload failed');
     } finally {
       setUploading(false);
+      setUploadStage(null);
+      setUploadProgress(0);
     }
   }
 
@@ -99,7 +137,7 @@ export function DashboardPage() {
           <div>
             <h2>Upload Confidential Document</h2>
             <p className="muted small">
-              Private by default — unreachable until you grant explicit view or download access (max 10 MB).
+              Private by default — unreachable until you grant explicit view or download access (max 25 MB).
             </p>
           </div>
         </div>
@@ -107,23 +145,60 @@ export function DashboardPage() {
         {error && <div className="alert alert-error">{error}</div>}
         {statusMsg && <div className="alert alert-success">{statusMsg}</div>}
 
-        <form onSubmit={handleUpload} className="upload-form">
-          <input
-            type="text"
-            placeholder="Document title (optional, defaults to filename)"
-            value={title}
-            onChange={(e) => setTitle(e.target.value)}
-            maxLength={180}
-          />
-          <input
-            id="vault-file-input"
-            type="file"
-            required
-            onChange={(e) => setFile(e.target.files?.[0] ?? null)}
-          />
-          <button type="submit" className="btn btn-primary" disabled={uploading}>
-            {uploading ? 'Uploading…' : 'Upload to Vault'}
-          </button>
+        <form onSubmit={handleUpload} className="stack-md">
+          <div className="upload-form">
+            <input
+              type="text"
+              placeholder="Document title (optional, defaults to filename)"
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+              maxLength={180}
+            />
+            <input
+              id="vault-file-input"
+              type="file"
+              required
+              onChange={(e) => setFile(e.target.files?.[0] ?? null)}
+            />
+            <button type="submit" className="btn btn-primary" disabled={uploading}>
+              {uploading ? (uploadStage ?? 'Uploading…') : 'Upload to Vault'}
+            </button>
+          </div>
+
+          <div className="upload-options-row">
+            {file && (
+              <div className="selected-file-pill">
+                {previewThumb && (
+                  <img src={previewThumb} alt="Selected preview" className="thumb-mini" />
+                )}
+                <span className="mono small">{file.name}</span>
+                <span className="muted small">({formatBytes(file.size)})</span>
+              </div>
+            )}
+
+            <label className="checkbox-inline">
+              <input
+                type="checkbox"
+                checked={optimizeImages}
+                onChange={(e) => setOptimizeImages(e.target.checked)}
+              />
+              <span>Fast-optimize large gallery images (&gt;1.2 MB) before upload</span>
+            </label>
+          </div>
+
+          {uploading && (
+            <div className="upload-progress-wrap" aria-live="polite">
+              <div className="upload-progress-bar">
+                <div
+                  className="upload-progress-fill"
+                  style={{ width: `${uploadProgress}%` }}
+                />
+              </div>
+              <span className="small muted">
+                {uploadStage} ({uploadProgress}%)
+              </span>
+            </div>
+          )}
         </form>
       </section>
 

@@ -57,7 +57,16 @@ function classifyMime(mimeType: string): PreviewPayload['kind'] {
   ) {
     return 'text';
   }
-  if (lower === 'image/png' || lower === 'image/jpeg' || lower === 'image/webp' || lower === 'image/gif') {
+  if (
+    lower === 'image/png' ||
+    lower === 'image/jpeg' ||
+    lower === 'image/jpg' ||
+    lower === 'image/webp' ||
+    lower === 'image/gif' ||
+    lower === 'image/avif' ||
+    lower === 'image/bmp' ||
+    lower === 'image/x-icon'
+  ) {
     return 'image';
   }
   if (lower === 'application/pdf') {

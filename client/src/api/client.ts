@@ -131,6 +131,45 @@ export const api = {
       method: 'POST',
       body: formData,
     }),
+  uploadDocumentWithProgress: (
+    formData: FormData,
+    onProgress?: (percent: number) => void
+  ): Promise<{ document: DocumentItem }> =>
+    new Promise((resolve, reject) => {
+      const xhr = new XMLHttpRequest();
+      xhr.open('POST', '/api/documents');
+      xhr.withCredentials = true;
+
+      xhr.upload.onprogress = (event) => {
+        if (event.lengthComputable && onProgress) {
+          onProgress(Math.min(99, Math.round((event.loaded / event.total) * 100)));
+        }
+      };
+
+      xhr.onload = () => {
+        try {
+          const data = JSON.parse(xhr.responseText || '{}') as {
+            document?: DocumentItem;
+            error?: string;
+            code?: string;
+          };
+          if (xhr.status >= 200 && xhr.status < 300 && data.document) {
+            onProgress?.(100);
+            resolve({ document: data.document });
+          } else {
+            reject(new ApiError(xhr.status, data.error ?? 'Upload failed', data.code));
+          }
+        } catch {
+          reject(new ApiError(xhr.status || 500, 'Invalid server response'));
+        }
+      };
+
+      xhr.onerror = () => {
+        reject(new ApiError(0, 'Network error during upload'));
+      };
+
+      xhr.send(formData);
+    }),
   getDocument: (id: string) =>
     requestJson<{
       document: DocumentItem;
