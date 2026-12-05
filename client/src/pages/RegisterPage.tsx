@@ -3,6 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { api, ApiError } from '../api/client';
 import { AuthShowcase } from '../components/AuthShowcase';
 import { useAuth } from '../context/AuthContext';
+import { validateRealEmail, validateRealFullName } from '../utils/validation';
 
 interface PasswordStrength {
   score: number;
@@ -50,22 +51,15 @@ export function RegisterPage() {
     e.preventDefault();
     setError(null);
 
-    const cleanName = name.trim().replace(/\s+/g, ' ');
-    if (!/^[\p{L} .'-]{2,80}$/u.test(cleanName) || !/\p{L}.*\p{L}/u.test(cleanName)) {
-      setError(
-        'Full name must be 2–80 characters using letters, spaces, periods, hyphens, or apostrophes only.'
-      );
+    const nameCheck = validateRealFullName(name);
+    if (!nameCheck.valid) {
+      setError(nameCheck.error ?? 'Invalid full name');
       return;
     }
 
-    const cleanEmail = email.trim().toLowerCase();
-    if (
-      cleanEmail.includes('..') ||
-      !/^[a-z0-9](?:[a-z0-9._+-]{0,62}[a-z0-9])?@[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*\.[a-z]{2,24}$/.test(
-        cleanEmail
-      )
-    ) {
-      setError('Enter a valid exact email address (for example, jane@company.com).');
+    const emailCheck = validateRealEmail(email);
+    if (!emailCheck.valid) {
+      setError(emailCheck.error ?? 'Invalid email address');
       return;
     }
 
@@ -78,7 +72,11 @@ export function RegisterPage() {
 
     setSubmitting(true);
     try {
-      const res = await api.register({ name: cleanName, email: cleanEmail, password });
+      const res = await api.register({
+        name: nameCheck.clean,
+        email: emailCheck.clean,
+        password,
+      });
       setUser(res.user);
       navigate('/', { replace: true });
     } catch (err) {

@@ -294,4 +294,35 @@ describe('Authentication & Server-Side Sessions', () => {
     );
     expect(logs.rows.map((r) => r.action)).toContain('ACCOUNT_LOCKED');
   });
+
+  it('rejects fake/placeholder names, disposable email domains, and fake email local-parts', async () => {
+    for (const fakeName of ['Test User', 'Fake Name', 'Admin', 'Qwerty', 'Aaaa']) {
+      await request(ctx.app)
+        .post('/api/auth/register')
+        .send({
+          email: 'realperson@company.com',
+          name: fakeName,
+          password: 'StrongPassword123!',
+        })
+        .expect(400);
+    }
+
+    for (const fakeEmail of [
+      'john@mailinator.com',
+      'jane@yopmail.com',
+      'user@tempmail.com',
+      'real@fake.com',
+      'fake@gmail.com',
+      'dummy@company.com',
+    ]) {
+      await request(ctx.app)
+        .post('/api/auth/register')
+        .send({
+          email: fakeEmail,
+          name: 'Koteswara Rao',
+          password: 'StrongPassword123!',
+        })
+        .expect(400);
+    }
+  });
 });

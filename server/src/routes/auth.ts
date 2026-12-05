@@ -20,9 +20,11 @@ import {
   updateProfileName,
 } from '../services/authService.js';
 import {
+  isRealNonFakeEmail,
   isStrongPassword,
   isValidDisplayName,
   isValidStrictEmail,
+  verifyEmailDomainExists,
 } from '../utils/sanitize.js';
 
 const strictEmailSchema = z
@@ -36,7 +38,7 @@ const strictNameSchema = z
   .trim()
   .refine(
     isValidDisplayName,
-    'Name must be 2–80 characters using letters, spaces, periods, hyphens, or apostrophes only'
+    'Enter your real full name (2–80 letters; fake, placeholder, or repeated-character names are not allowed)'
   );
 
 const strongPasswordSchema = z
@@ -119,6 +121,23 @@ export function createAuthRouter(db: DbPool, config: AppConfig): Router {
     validateBody(registerSchema),
     async (req, res, next) => {
       try {
+        const allowExampleDomains = config.nodeEnv === 'test';
+        const emailCheck = isRealNonFakeEmail(req.body.email, { allowExampleDomains });
+        if (!emailCheck.valid) {
+          throw new HttpError(400, emailCheck.reason ?? 'Invalid email', 'FAKE_EMAIL_REJECTED');
+        }
+
+        if (config.nodeEnv !== 'test') {
+          const dnsCheck = await verifyEmailDomainExists(req.body.email);
+          if (!dnsCheck.valid) {
+            throw new HttpError(
+              400,
+              dnsCheck.reason ?? 'Email domain does not exist',
+              'INVALID_EMAIL_DOMAIN'
+            );
+          }
+        }
+
         const result = await registerUser(db, req.body, {
           ipAddress: req.ip,
           userAgent: req.get('user-agent'),

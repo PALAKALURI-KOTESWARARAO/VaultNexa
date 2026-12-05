@@ -2,6 +2,7 @@ import { useState, type ChangeEvent, type FormEvent } from 'react';
 import { api, ApiError } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import { maybeOptimizeImage } from '../utils/imageOptimizer';
+import { validateRealFullName } from '../utils/validation';
 import { UserAvatar } from './UserAvatar';
 
 interface ProfileModalProps {
@@ -22,10 +23,16 @@ export function ProfileModal({ onClose }: ProfileModalProps) {
     e.preventDefault();
     setError(null);
     setStatus(null);
+    const nameCheck = validateRealFullName(name);
+    if (!nameCheck.valid) {
+      setError(nameCheck.error ?? 'Invalid display name');
+      return;
+    }
     setSavingName(true);
     try {
-      const res = await api.updateProfile(name);
+      const res = await api.updateProfile(nameCheck.clean);
       setUser(res.user);
+      setName(res.user.name);
       setStatus('Profile name updated.');
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Unable to update profile');
