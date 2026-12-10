@@ -109,4 +109,16 @@ describe('Threat Mitigations (THREATS.md proof tests)', () => {
     const regular = await ctx.registerAndLogin({ email: 'regular@example.com', name: 'Regular' });
     await regular.agent.get('/api/audit').expect(403);
   });
+
+  it('T6 (CSRF Origin Protection): rejects cross-origin state-changing requests', async () => {
+    const owner = await ctx.registerAndLogin({ email: 'owner@example.com', name: 'Owner' });
+    const res = await owner.agent
+      .post('/api/documents')
+      .set('Origin', 'https://evil-attacker.com')
+      .field('title', 'Forged')
+      .attach('file', Buffer.from('hello'), 'hello.txt')
+      .expect(403);
+
+    expect(res.body.code).toBe('CSRF_FORBIDDEN');
+  });
 });

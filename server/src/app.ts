@@ -47,6 +47,30 @@ export function createApp(db: DbPool, config: AppConfig): express.Express {
   app.use(express.json({ limit: '1mb' }));
   app.use(cookieParser());
 
+  // Defense-in-depth CSRF protection: reject cross-site state-changing browser requests
+  app.use('/api', (req, _res, next) => {
+    if (req.method === 'GET' || req.method === 'HEAD' || req.method === 'OPTIONS') {
+      next();
+      return;
+    }
+    const origin = req.get('origin');
+    if (!origin) {
+      next();
+      return;
+    }
+    const host = req.get('host');
+    const allowedOrigins = new Set<string>([config.clientOrigin]);
+    if (host) {
+      allowedOrigins.add(`http://${host}`);
+      allowedOrigins.add(`https://${host}`);
+    }
+    if (!allowedOrigins.has(origin)) {
+      next(new HttpError(403, 'Cross-origin state-changing request rejected', 'CSRF_FORBIDDEN'));
+      return;
+    }
+    next();
+  });
+
   app.get('/api/health', async (_req, res, next) => {
     try {
       await db.query('SELECT 1');

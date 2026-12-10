@@ -38,7 +38,8 @@ export function loadConfig(): AppConfig {
     isProd: nodeEnv === 'production',
     databaseUrl,
     pgSsl: process.env.PG_SSL === 'true',
-    clientOrigin: process.env.CLIENT_ORIGIN ?? 'http://localhost:5173',
+    clientOrigin:
+      process.env.CLIENT_ORIGIN ?? process.env.RENDER_EXTERNAL_URL ?? 'http://localhost:5173',
     sessionTtlHours,
     maxUploadBytes: 25 * 1024 * 1024, // 25 MiB hard limit
     devShowResetLink: nodeEnv !== 'production' && process.env.DEV_SHOW_RESET_LINK === 'true',

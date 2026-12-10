@@ -389,7 +389,7 @@ export async function shareDocument(
     }
 
     const targetRes = await tx.query<{ id: string; email: string; name: string }>(
-      'SELECT id, email, name FROM users WHERE email = $1',
+      'SELECT id, email, name FROM users WHERE LOWER(email) = LOWER($1)',
       [normalizedEmail]
     );
     const targetUser = targetRes.rows[0];

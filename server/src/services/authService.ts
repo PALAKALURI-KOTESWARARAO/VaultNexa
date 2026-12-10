@@ -234,6 +234,8 @@ export async function loginUser(
       [row.id]
     );
 
+    await tx.query('DELETE FROM sessions WHERE user_id = $1 AND expires_at <= NOW()', [row.id]);
+
     await tx.query(
       `INSERT INTO sessions (id, user_id, token_hash, expires_at, ip_address, user_agent)
        VALUES ($1, $2, $3, $4, $5, $6)`,
