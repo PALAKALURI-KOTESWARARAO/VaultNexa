@@ -190,6 +190,7 @@ export function DocumentPage() {
               <DocumentPreview
                 viewUrl={`/api/documents/${doc.id}/view`}
                 mimeType={doc.mimeType}
+                filename={doc.originalFilename}
                 title={doc.title}
                 onAccessError={(_status, msg) => setError(msg)}
               />

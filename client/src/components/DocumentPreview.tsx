@@ -1,8 +1,9 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 interface DocumentPreviewProps {
   viewUrl: string;
   mimeType: string;
+  filename?: string;
   title: string;
   onAccessError?: (status: number, message: string) => void;
 }
@@ -45,15 +46,19 @@ async function fetchViewOnce(
   return promise;
 }
 
-function classifyMime(mimeType: string): PreviewPayload['kind'] {
+function classifyMime(mimeType: string, filename?: string): PreviewPayload['kind'] {
   const lower = mimeType.toLowerCase();
+  const ext = filename?.split('.').pop()?.toLowerCase() ?? '';
+
   if (
     lower === 'text/plain' ||
     lower === 'text/csv' ||
     lower === 'text/markdown' ||
     lower === 'application/json' ||
     lower === 'application/xml' ||
-    lower === 'text/xml'
+    lower === 'text/xml' ||
+    (lower === 'application/octet-stream' &&
+      ['txt', 'md', 'csv', 'json', 'xml', 'log', 'yaml', 'yml'].includes(ext))
   ) {
     return 'text';
   }
@@ -65,11 +70,16 @@ function classifyMime(mimeType: string): PreviewPayload['kind'] {
     lower === 'image/gif' ||
     lower === 'image/avif' ||
     lower === 'image/bmp' ||
-    lower === 'image/x-icon'
+    lower === 'image/x-icon' ||
+    (lower === 'application/octet-stream' &&
+      ['png', 'jpg', 'jpeg', 'webp', 'gif', 'avif', 'bmp'].includes(ext))
   ) {
     return 'image';
   }
-  if (lower === 'application/pdf') {
+  if (
+    lower === 'application/pdf' ||
+    (lower === 'application/octet-stream' && ext === 'pdf')
+  ) {
     return 'pdf';
   }
   if (lower === 'image/svg+xml' || lower === 'text/html') {
@@ -81,12 +91,15 @@ function classifyMime(mimeType: string): PreviewPayload['kind'] {
 export function DocumentPreview({
   viewUrl,
   mimeType,
+  filename,
   title,
   onAccessError,
 }: DocumentPreviewProps) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [payload, setPayload] = useState<PreviewPayload | null>(null);
+  const onAccessErrorRef = useRef(onAccessError);
+  onAccessErrorRef.current = onAccessError;
 
   useEffect(() => {
     let active = true;
@@ -101,12 +114,13 @@ export function DocumentPreview({
         if (res.status !== 200 || !res.buffer) {
           const msg = res.error ?? 'Unable to view document';
           setError(msg);
-          onAccessError?.(res.status, msg);
+          onAccessErrorRef.current?.(res.status, msg);
           return;
         }
 
-        const effectiveMime = mimeType === 'auto' ? (res.contentType ?? 'application/octet-stream') : mimeType;
-        const kind = classifyMime(effectiveMime);
+        const effectiveMime =
+          mimeType === 'auto' ? (res.contentType ?? 'application/octet-stream') : mimeType;
+        const kind = classifyMime(effectiveMime, filename);
         if (kind === 'text') {
           const text = new TextDecoder().decode(res.buffer);
           setPayload({ kind, text, sizeBytes: res.buffer.byteLength });
@@ -136,7 +150,7 @@ export function DocumentPreview({
         URL.revokeObjectURL(createdUrl);
       }
     };
-  }, [viewUrl, mimeType, onAccessError]);
+  }, [viewUrl, mimeType, filename]);
 
   if (loading) {
     return <div className="preview-box muted">Loading secure preview…</div>;

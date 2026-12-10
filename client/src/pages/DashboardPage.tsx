@@ -45,6 +45,10 @@ export function DashboardPage() {
 
   useEffect(() => {
     void loadDocuments(true);
+    const timer = setInterval(() => {
+      void loadDocuments(false);
+    }, 10000);
+    return () => clearInterval(timer);
   }, [loadDocuments]);
 
   useEffect(() => {
@@ -172,9 +176,18 @@ export function DashboardPage() {
             </p>
           </div>
         </div>
-        <Link to="/audit" className="btn btn-sm btn-secondary">
-          View My Audit Trail &rarr;
-        </Link>
+        <div className="doc-actions">
+          <button
+            type="button"
+            className="btn btn-sm btn-secondary"
+            onClick={() => void loadDocuments(false)}
+          >
+            Refresh Vault
+          </button>
+          <Link to="/audit" className="btn btn-sm btn-secondary">
+            View My Audit Trail &rarr;
+          </Link>
+        </div>
       </div>
 
       <div className="kpi-grid kpi-grid-4">
@@ -438,7 +451,12 @@ export function DashboardPage() {
                           {doc.messageCount} msgs
                         </span>
                       )}
-                      <Link to={`/documents/${doc.id}`} className="btn btn-sm btn-secondary">
+                      <Link
+                        to={`/documents/${doc.id}`}
+                        className={`btn btn-sm ${
+                          doc.myPermission === 'view' ? 'btn-primary' : 'btn-secondary'
+                        }`}
+                      >
                         View &amp; Message
                       </Link>
                       {doc.myPermission === 'download' && (

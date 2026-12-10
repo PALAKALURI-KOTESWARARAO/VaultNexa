@@ -124,6 +124,7 @@ export function SharedTokenPage() {
             <DocumentPreview
               viewUrl={`/api/documents/shared-token/${encodeURIComponent(token)}/view`}
               mimeType={doc.mimeType}
+              filename={doc.originalFilename}
               title={doc.title}
               onAccessError={(_status, msg) => setAccessError(msg)}
             />
