@@ -7,9 +7,9 @@
 - **Enterprise Auth Gateway (`/login`, `/register`, `/forgot-password`, `/reset-password`)**:
   - Server-side `scrypt` password hashing, opaque 256-bit `HttpOnly` sessions stored SHA-256-hashed in PostgreSQL (`sessions`), session rotation on login/register, 5-attempt failed-login lockout, single-use 15-minute password reset tokens, and strict real-user validation (rejecting fake/placeholder names, disposable domains, and nonexistent DNS MX domains while accepting genuine email IDs).
 - **Document Vault Dashboard (`/`)**:
-  - Private-by-default document uploads (up to 25 MB, with optional client-side fast optimization for large gallery images and live upload progress), KPI summary cards, `All` / `My Documents` / `Shared With Me` tabs, search, **Quick Share** modal with colleague autocomplete, and document deletion.
+  - Private-by-default single, multi-file, and folder uploads (up to 25 MB per file, with optional client-side fast optimization for large gallery images and live upload progress), KPI summary cards, `All` / `My Documents` / `Shared With Me` tabs, search, **Quick Share** modal with colleague autocomplete, and document deletion.
 - **Document Workspace (`/documents/:id`) & Share Link View (`/shared/:token`)**:
-  - Sandboxed document reader (`no-store`, `nosniff`, CSP `sandbox` on inline `/view`), permission-gated downloads (`403` for view-only users), fast sharing/revocation controls, per-document audit trail, and persistent paginated **Document Messages** restricted strictly to the owner and active shared collaborators.
+  - Sandboxed document reader (`no-store`, `nosniff`, CSP `sandbox` on inline `/view`) supporting inline previews for text/code, images, PDFs, audio/video, `.zip` folder archives, and `.docx`/`.xlsx`/`.pptx`/`.odt` files, permission-gated downloads (`403` for view-only users), fast sharing/revocation controls, per-document audit trail, and persistent paginated **Document Messages** restricted strictly to the owner and active shared collaborators.
 - **Audit Trails (`/audit`, `/admin/audit`) & Profile / Theme**:
   - **Audit Trail (`/audit`)** for every document owner across all documents they own, **Global Audit (`/admin/audit`)** for administrators, live SHA-256 hash-chain verification, **Account Profile** modal (raster avatar uploads stored in PostgreSQL `BYTEA`, SVG blocked), and a **Light / Dark** theme toggle.
 
@@ -116,7 +116,7 @@ git config --global user.email "you@example.com"
 
 The automated test suite uses Vitest + Supertest against real PostgreSQL execution (`@electric-sql/pglite`, including PL/pgSQL triggers and `BYTEA` blobs) so anyone can run all security and threat-model proofs with zero external DB setup. Run `npm test` and `npm run lint` as shown in the complete setup steps above.
 
-Test suites (**22 tests across 4 files**):
+Test suites (**24 tests across 4 files**):
 - `server/tests/auth.test.ts` — Password hashing, server-side sessions, role injection prevention, login/lockout audit logging, password reset token lifecycle, raster avatar security, and fake/disposable user rejection.
 - `server/tests/guarantees.test.ts` — End-to-end verification of hard gates **G1–G5** plus owner audit summary and share-token metadata.
 - `server/tests/threats.test.ts` — Proof tests mapped to `THREATS.md`.

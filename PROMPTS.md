@@ -60,6 +60,15 @@ This log tracks key design decisions, subtle AI mistakes caught during developme
 - **What was wrong**: Because each unit test had fewer than 10 audit entries, `'1'..'8'` sorted identically lexicographically and numerically. Once the live database exceeded 10 audit entries (`'10' < '2'` as text!), PostgreSQL resolved `ORDER BY seq` to the `TEXT` output alias instead of `audit_logs.seq`, breaking `verifyAuditChain` with a false `prev_hash link mismatch` at `seq = 10`.
 - **Fix applied**: Table-qualified all `ORDER BY audit_logs.seq ASC` / `DESC` clauses in `auditService.ts` and added a 12+-entry regression test in `server/tests/guarantees.test.ts`.
 
+## 11. `DocumentPreview` Blob URL Revocation & `view`-Only Visibility for Non-Image Files
+- **Initial AI issues**:
+  1. `DocumentPreview.tsx` listed an inline callback prop `onAccessError` in its `useEffect` dependency array, so parent state updates re-ran the effect cleanup and revoked active `blob:` URLs prematurely.
+  2. Recipients granted `view`-only access to `.zip` folders, `.docx`/`.xlsx`/`.pptx`/`.odt` documents, video/audio, or `application/octet-stream` files only saw a generic binary placeholder (with `403` correctly blocking `/download`), making shared folders/documents unreadable inline.
+- **Fix applied**:
+  1. Stored `onAccessError` in a ref (`onAccessErrorRef`), added `resolveBlobMime` + extension fallback, and allowed `mediaSrc: ["'self'", 'blob:']` in CSP (`server/src/app.ts`).
+  2. Built a zero-dependency client-side ZIP/OOXML parser (`client/src/utils/archivePreview.ts` using `DecompressionStream('deflate-raw')`) operating on the single `/view` fetch so **G5** still records exactly 1 `VIEW` audit entry while **G3** continues to block `/download`.
+  3. Added multi-file and folder (`webkitdirectory`) upload support in `DashboardPage.tsx`.
+
 ---
 
 ## Manual Testing & Deployment Notes (Add your own findings here)
