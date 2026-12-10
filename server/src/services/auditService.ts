@@ -97,7 +97,7 @@ export async function appendAuditEntryInTx(
   await tx.query('SELECT pg_advisory_xact_lock($1)', [AUDIT_LOCK_KEY]);
 
   const tipResult = await tx.query<{ entry_hash: string }>(
-    'SELECT entry_hash FROM audit_logs ORDER BY seq DESC LIMIT 1'
+    'SELECT entry_hash FROM audit_logs ORDER BY audit_logs.seq DESC LIMIT 1'
   );
   const prevHash = tipResult.rows[0]?.entry_hash ?? AUDIT_GENESIS_HASH;
 
@@ -176,7 +176,7 @@ export async function getDocumentAuditLogs(
       details, prev_hash, entry_hash, created_at
      FROM audit_logs
      WHERE document_id = $1
-     ORDER BY seq DESC`,
+     ORDER BY audit_logs.seq DESC`,
     [documentId]
   );
   return result.rows;
@@ -193,7 +193,7 @@ export async function getAllAuditLogs(
       document_id, document_title, target_user_id, target_email,
       details, prev_hash, entry_hash, created_at
      FROM audit_logs
-     ORDER BY seq DESC
+     ORDER BY audit_logs.seq DESC
      LIMIT $1`,
     [boundedLimit]
   );
@@ -228,7 +228,7 @@ export async function verifyAuditChain(db: DbQueryable): Promise<AuditChainVerif
       document_id, document_title, target_user_id, target_email,
       details, prev_hash, entry_hash, created_at
      FROM audit_logs
-     ORDER BY seq ASC`
+     ORDER BY audit_logs.seq ASC`
   );
 
   let expectedPrevHash = AUDIT_GENESIS_HASH;

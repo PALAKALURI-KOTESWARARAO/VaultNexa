@@ -186,6 +186,24 @@ describe('TrustVault Core Guarantees (G1 - G5)', () => {
     expect(verify.totalEntries).toBe(8); // 2 REGISTER + 6 document events
   });
 
+  it('G5 (multi-digit sequences): hash chain verification and ordering remain numeric past seq >= 10', async () => {
+    const owner = await ctx.registerAndLogin({ email: 'owner@example.com', name: 'Owner' });
+    const admin = await ctx.createAdminAndLogin({ email: 'admin@example.com', name: 'Admin' });
+    const doc = await uploadSample(owner.agent, 'Multi-View Doc', 'Test 12+ views');
+
+    // Generate 12 sequential VIEW events so seq crosses 10..15
+    for (let i = 0; i < 12; i++) {
+      await owner.agent.get(`/api/documents/${doc.id}/view`).expect(200);
+    }
+
+    const auditRes = await admin.agent.get('/api/audit').expect(200);
+    expect(auditRes.body.verification.valid).toBe(true);
+    expect(auditRes.body.verification.totalEntries).toBeGreaterThanOrEqual(15);
+    const seqs = (auditRes.body.logs as Array<{ seq: string }>).map((l) => Number(l.seq));
+    expect(seqs[0]).toBeGreaterThan(10);
+    expect(seqs).toEqual([...seqs].sort((a, b) => b - a));
+  });
+
   it('Owner audit summary and share-token metadata respect ownership and revocation', async () => {
     const owner = await ctx.registerAndLogin({ email: 'owner@example.com', name: 'Owner' });
     const recipient = await ctx.registerAndLogin({

@@ -55,6 +55,11 @@ This log tracks key design decisions, subtle AI mistakes caught during developme
 - **Initial AI considerations**: Exposing a password reset URL in HTTP JSON responses is an immediate account-takeover flaw if enabled in production; meanwhile, strict MX-only checks can reject legitimate custom domains that use implicit `A`-record mail routing.
 - **Fix applied**: `config.devShowResetLink` is strictly gated to `NODE_ENV !== 'production' && process.env.DEV_SHOW_RESET_LINK === 'true'` (and tested as `undefined` in `auth.test.ts`), and `verifyEmailDomainExists` falls back to `dns.resolve4` on `ENODATA` per RFC 5321.
 
+## 10. PostgreSQL Output Alias `seq::text AS seq` Shadowing `ORDER BY seq`
+- **Initial AI mistake**: `getDocumentAuditLogs`, `getAllAuditLogs`, and `verifyAuditChain` in `server/src/services/auditService.ts` selected `seq::text AS seq` and sorted with unqualified `ORDER BY seq ASC` / `DESC`.
+- **What was wrong**: Because each unit test had fewer than 10 audit entries, `'1'..'8'` sorted identically lexicographically and numerically. Once the live database exceeded 10 audit entries (`'10' < '2'` as text!), PostgreSQL resolved `ORDER BY seq` to the `TEXT` output alias instead of `audit_logs.seq`, breaking `verifyAuditChain` with a false `prev_hash link mismatch` at `seq = 10`.
+- **Fix applied**: Table-qualified all `ORDER BY audit_logs.seq ASC` / `DESC` clauses in `auditService.ts` and added a 12+-entry regression test in `server/tests/guarantees.test.ts`.
+
 ---
 
 ## Manual Testing & Deployment Notes (Add your own findings here)
