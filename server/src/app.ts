@@ -29,6 +29,7 @@ export function createApp(db: DbPool, config: AppConfig): express.Express {
               scriptSrc: ["'self'"],
               styleSrc: ["'self'", "'unsafe-inline'"],
               imgSrc: ["'self'", 'data:', 'blob:'],
+              mediaSrc: ["'self'", 'blob:'],
               objectSrc: ["'self'", 'blob:'],
               frameSrc: ["'self'", 'blob:'],
             },

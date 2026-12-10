@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { api, ApiError, type DocumentItem } from '../api/client';
 import { QuickShareModal } from '../components/QuickShareModal';
@@ -22,12 +22,20 @@ export function DashboardPage() {
   const [search, setSearch] = useState('');
 
   const [title, setTitle] = useState('');
-  const [file, setFile] = useState<File | null>(null);
+  const [files, setFiles] = useState<File[]>([]);
   const [previewThumb, setPreviewThumb] = useState<string | null>(null);
   const [optimizeImages, setOptimizeImages] = useState(true);
   const [uploading, setUploading] = useState(false);
   const [uploadStage, setUploadStage] = useState<string | null>(null);
   const [uploadProgress, setUploadProgress] = useState(0);
+  const folderInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    if (folderInputRef.current) {
+      folderInputRef.current.setAttribute('webkitdirectory', '');
+      folderInputRef.current.setAttribute('directory', '');
+    }
+  }, []);
 
   const loadDocuments = useCallback(async (showSpinner = false) => {
     if (showSpinner) setLoading(true);
@@ -52,19 +60,20 @@ export function DashboardPage() {
   }, [loadDocuments]);
 
   useEffect(() => {
-    if (!file || !file.type.startsWith('image/')) {
+    const single = files.length === 1 ? files[0] : null;
+    if (!single || !single.type.startsWith('image/')) {
       setPreviewThumb(null);
       return;
     }
-    const url = URL.createObjectURL(file);
+    const url = URL.createObjectURL(single);
     setPreviewThumb(url);
     return () => URL.revokeObjectURL(url);
-  }, [file]);
+  }, [files]);
 
   async function handleUpload(e: FormEvent) {
     e.preventDefault();
-    if (!file) {
-      setError('Please choose a file to upload.');
+    if (files.length === 0) {
+      setError('Please choose at least one file or folder to upload.');
       return;
     }
     setError(null);
@@ -72,38 +81,64 @@ export function DashboardPage() {
     setUploading(true);
     setUploadProgress(0);
     try {
-      let fileToSend = file;
+      const uploadedDocs: DocumentItem[] = [];
       let optimizedSummary = '';
-      if (optimizeImages && file.type.startsWith('image/')) {
-        setUploadStage('Optimizing image…');
-        const opt = await maybeOptimizeImage(file, true);
-        fileToSend = opt.file;
-        if (opt.wasOptimized) {
-          optimizedSummary = ` · optimized ${formatBytes(opt.originalBytes)} → ${formatBytes(opt.finalBytes)}`;
-        }
-      }
+      const totalFiles = files.length;
 
-      setUploadStage('Encrypting & uploading…');
-      const fd = new FormData();
-      fd.append('file', fileToSend);
-      if (title.trim()) {
-        fd.append('title', title.trim());
-      }
-      const res = await api.uploadDocumentWithProgress(fd, (pct) => {
-        setUploadProgress(pct);
-        if (pct >= 100) {
-          setUploadStage('Securing in vault…');
+      for (let i = 0; i < totalFiles; i++) {
+        const current = files[i];
+        const prefix = totalFiles > 1 ? `[${i + 1}/${totalFiles}] ` : '';
+        let fileToSend = current;
+        if (optimizeImages && current.type.startsWith('image/')) {
+          setUploadStage(`${prefix}Optimizing image…`);
+          const opt = await maybeOptimizeImage(current, true);
+          fileToSend = opt.file;
+          if (opt.wasOptimized && totalFiles === 1) {
+            optimizedSummary = ` · optimized ${formatBytes(opt.originalBytes)} → ${formatBytes(opt.finalBytes)}`;
+          }
         }
-      });
+
+        setUploadStage(`${prefix}Encrypting & uploading…`);
+        const fd = new FormData();
+        fd.append('file', fileToSend);
+        const relPath =
+          (current as File & { webkitRelativePath?: string }).webkitRelativePath || current.name;
+        if (totalFiles === 1) {
+          if (title.trim()) {
+            fd.append('title', title.trim());
+          }
+        } else {
+          const itemTitle = title.trim() ? `${title.trim()}/${relPath}` : relPath;
+          fd.append('title', itemTitle.slice(0, 180));
+        }
+
+        const res = await api.uploadDocumentWithProgress(fd, (pct) => {
+          const overall = Math.round(((i + pct / 100) / totalFiles) * 100);
+          setUploadProgress(overall);
+          if (pct >= 100) {
+            setUploadStage(`${prefix}Securing in vault…`);
+          }
+        });
+        uploadedDocs.push(res.document);
+      }
 
       setTitle('');
-      setFile(null);
+      setFiles([]);
       const fileInput = document.getElementById('vault-file-input') as HTMLInputElement | null;
       if (fileInput) fileInput.value = '';
-      setStatusMsg(
-        `Uploaded "${res.document.title}" (private by default${optimizedSummary}).`
-      );
-      setOwned((prev) => [res.document, ...prev.filter((d) => d.id !== res.document.id)]);
+      if (folderInputRef.current) folderInputRef.current.value = '';
+
+      if (uploadedDocs.length === 1) {
+        setStatusMsg(
+          `Uploaded "${uploadedDocs[0].title}" (private by default${optimizedSummary}).`
+        );
+      } else {
+        setStatusMsg(
+          `Uploaded ${uploadedDocs.length} files (all private by default until shared).`
+        );
+      }
+      const newIds = new Set(uploadedDocs.map((d) => d.id));
+      setOwned((prev) => [...uploadedDocs.reverse(), ...prev.filter((d) => !newIds.has(d.id))]);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Upload failed');
     } finally {
@@ -226,7 +261,7 @@ export function DashboardPage() {
           <div className="upload-form">
             <input
               type="text"
-              placeholder="Document title (optional, defaults to filename)"
+              placeholder="Document or folder title (optional)"
               value={title}
               onChange={(e) => setTitle(e.target.value)}
               maxLength={180}
@@ -234,22 +269,41 @@ export function DashboardPage() {
             <input
               id="vault-file-input"
               type="file"
-              required
-              onChange={(e) => setFile(e.target.files?.[0] ?? null)}
+              multiple
+              onChange={(e) => setFiles(Array.from(e.target.files ?? []))}
             />
+            <input
+              id="vault-folder-input"
+              ref={folderInputRef}
+              type="file"
+              multiple
+              style={{ display: 'none' }}
+              onChange={(e) => setFiles(Array.from(e.target.files ?? []))}
+            />
+            <label htmlFor="vault-folder-input" className="btn btn-secondary">
+              Choose Folder
+            </label>
             <button type="submit" className="btn btn-primary" disabled={uploading}>
               {uploading ? (uploadStage ?? 'Uploading…') : 'Upload to Vault'}
             </button>
           </div>
 
           <div className="upload-options-row">
-            {file && (
+            {files.length === 1 && (
               <div className="selected-file-pill">
                 {previewThumb && (
                   <img src={previewThumb} alt="Selected preview" className="thumb-mini" />
                 )}
-                <span className="mono small">{file.name}</span>
-                <span className="muted small">({formatBytes(file.size)})</span>
+                <span className="mono small">{files[0].name}</span>
+                <span className="muted small">({formatBytes(files[0].size)})</span>
+              </div>
+            )}
+            {files.length > 1 && (
+              <div className="selected-file-pill">
+                <span className="mono small">{files.length} files selected</span>
+                <span className="muted small">
+                  ({formatBytes(files.reduce((sum, f) => sum + f.size, 0))})
+                </span>
               </div>
             )}
 

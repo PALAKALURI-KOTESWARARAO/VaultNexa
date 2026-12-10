@@ -665,7 +665,13 @@ select:focus {
   box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.14);
 }
 
-.upload-form,
+.upload-form {
+  display: grid;
+  grid-template-columns: 1fr 1fr auto auto;
+  gap: 0.75rem;
+  align-items: center;
+}
+
 .share-form {
   display: grid;
   grid-template-columns: 1fr 1fr auto;
