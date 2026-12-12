@@ -6,6 +6,8 @@ import {
   parseRtfToBlocks,
   type ArchivePreviewResult,
   type DocumentBlock,
+  type StyledRun,
+  type StyledTableCell,
 } from '../utils/archivePreview';
 
 interface DocumentPreviewProps {
@@ -261,16 +263,117 @@ function renderDataTable(rows: string[][], keyPrefix: string) {
   );
 }
 
+function renderStyledRuns(
+  runs: StyledRun[] | undefined,
+  fallbackText: string,
+  keyPrefix: string
+): ReactNode {
+  if (!runs || runs.length === 0) {
+    return fallbackText;
+  }
+  return runs.map((r, idx) => {
+    let node: ReactNode = r.text;
+    if (r.bold) node = <strong>{node}</strong>;
+    if (r.italic) node = <em>{node}</em>;
+    if (r.underline) node = <u>{node}</u>;
+    return <span key={`${keyPrefix}-r-${idx}`}>{node}</span>;
+  });
+}
+
+function renderStyledWordTable(
+  styledRows: StyledTableCell[][],
+  keyPrefix: string,
+  opts?: {
+    colWidthsPct?: number[];
+    borderless?: boolean;
+    hasHeaderRow?: boolean;
+  }
+) {
+  if (styledRows.length === 0) return null;
+  const headerRows = opts?.hasHeaderRow ? styledRows.slice(0, 1) : [];
+  const bodyRows = opts?.hasHeaderRow ? styledRows.slice(1) : styledRows;
+
+  function renderCellContent(cell: StyledTableCell, cellKey: string) {
+    return cell.paragraphs.map((p, pIdx) => (
+      <div
+        key={`${cellKey}-p-${pIdx}`}
+        style={{
+          textAlign: p.align,
+          marginBottom: pIdx < cell.paragraphs.length - 1 ? '0.35em' : 0,
+        }}
+      >
+        {renderStyledRuns(p.runs, p.text, `${cellKey}-p-${pIdx}`)}
+      </div>
+    ));
+  }
+
+  return (
+    <div
+      key={keyPrefix}
+      className={`reader-table-wrap${opts?.borderless ? ' is-borderless' : ''}`}
+    >
+      <table className={`reader-table${opts?.borderless ? ' is-borderless' : ''}`}>
+        {opts?.colWidthsPct && opts.colWidthsPct.length > 0 && (
+          <colgroup>
+            {opts.colWidthsPct.map((pct, cIdx) => (
+              <col key={`${keyPrefix}-col-${cIdx}`} style={{ width: `${pct}%` }} />
+            ))}
+          </colgroup>
+        )}
+        {headerRows.length > 0 && (
+          <thead>
+            {headerRows.map((row, rIdx) => (
+              <tr key={`${keyPrefix}-hr-${rIdx}`}>
+                {row.map((cell, cIdx) => (
+                  <th
+                    key={`${keyPrefix}-hc-${rIdx}-${cIdx}`}
+                    colSpan={cell.colSpan}
+                    rowSpan={cell.rowSpan}
+                    style={{ verticalAlign: cell.vAlign }}
+                  >
+                    {renderCellContent(cell, `${keyPrefix}-hc-${rIdx}-${cIdx}`)}
+                  </th>
+                ))}
+              </tr>
+            ))}
+          </thead>
+        )}
+        {bodyRows.length > 0 && (
+          <tbody>
+            {bodyRows.map((row, rIdx) => (
+              <tr key={`${keyPrefix}-br-${rIdx}`}>
+                {row.map((cell, cIdx) => (
+                  <td
+                    key={`${keyPrefix}-bc-${rIdx}-${cIdx}`}
+                    colSpan={cell.colSpan}
+                    rowSpan={cell.rowSpan}
+                    className={cell.shaded ? 'is-shaded' : undefined}
+                    style={{ verticalAlign: cell.vAlign }}
+                  >
+                    {renderCellContent(cell, `${keyPrefix}-bc-${rIdx}-${cIdx}`)}
+                  </td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        )}
+      </table>
+    </div>
+  );
+}
+
 function renderDocumentBlocks(blocks: DocumentBlock[], keyPrefix: string) {
   const elements: ReactNode[] = [];
-  let listBuffer: string[] = [];
+  let listBuffer: Array<{ text: string; runs?: StyledRun[] }> = [];
 
   function flushList(idx: number) {
     if (listBuffer.length === 0) return;
     elements.push(
       <ul key={`${keyPrefix}-ul-${idx}`}>
         {listBuffer.map((item, liIdx) => (
-          <li key={`${keyPrefix}-li-${idx}-${liIdx}`}>{item}</li>
+          <li key={`${keyPrefix}-li-${idx}-${liIdx}`}>
+            {renderStyledRuns(item.runs, item.text, `${keyPrefix}-li-${idx}-${liIdx}`)}
+          </li>
         ))}
       </ul>
     );
@@ -279,23 +382,66 @@ function renderDocumentBlocks(blocks: DocumentBlock[], keyPrefix: string) {
 
   blocks.forEach((block, idx) => {
     if (block.type === 'list-item') {
-      listBuffer.push(block.text);
+      listBuffer.push({ text: block.text, runs: block.runs });
       return;
     }
     flushList(idx);
     if (block.type === 'heading') {
+      const style = block.align ? { textAlign: block.align } : undefined;
+      const children = renderStyledRuns(block.runs, block.text, `${keyPrefix}-h-${idx}`);
       if (block.level === 1) {
-        elements.push(<h2 key={`${keyPrefix}-b-${idx}`}>{block.text}</h2>);
+        elements.push(
+          <h2 key={`${keyPrefix}-b-${idx}`} style={style}>
+            {children}
+          </h2>
+        );
       } else if (block.level === 2) {
-        elements.push(<h3 key={`${keyPrefix}-b-${idx}`}>{block.text}</h3>);
+        elements.push(
+          <h3 key={`${keyPrefix}-b-${idx}`} style={style}>
+            {children}
+          </h3>
+        );
       } else {
-        elements.push(<h4 key={`${keyPrefix}-b-${idx}`}>{block.text}</h4>);
+        elements.push(
+          <h4 key={`${keyPrefix}-b-${idx}`} style={style}>
+            {children}
+          </h4>
+        );
       }
+    } else if (block.type === 'image') {
+      elements.push(
+        <div
+          key={`${keyPrefix}-img-${idx}`}
+          style={{ textAlign: block.align ?? 'center', margin: '0.9rem 0' }}
+        >
+          <img src={block.src} alt={block.alt} className="doc-embedded-img" />
+        </div>
+      );
+    } else if (block.type === 'page-break') {
+      elements.push(<hr key={`${keyPrefix}-pb-${idx}`} className="doc-page-break" />);
     } else if (block.type === 'table') {
-      const tableEl = renderDataTable(block.rows, `${keyPrefix}-tbl-${idx}`);
+      const tableEl =
+        block.styledRows && block.styledRows.length > 0
+          ? renderStyledWordTable(block.styledRows, `${keyPrefix}-tbl-${idx}`, {
+              colWidthsPct: block.colWidthsPct,
+              borderless: block.borderless,
+              hasHeaderRow: block.hasHeaderRow,
+            })
+          : renderDataTable(block.rows, `${keyPrefix}-tbl-${idx}`);
       if (tableEl) elements.push(tableEl);
     } else {
-      elements.push(<p key={`${keyPrefix}-b-${idx}`}>{block.text}</p>);
+      const style =
+        block.align || block.indentPx
+          ? {
+              ...(block.align ? { textAlign: block.align } : {}),
+              ...(block.indentPx ? { paddingLeft: `${block.indentPx}px` } : {}),
+            }
+          : undefined;
+      elements.push(
+        <p key={`${keyPrefix}-b-${idx}`} style={style}>
+          {renderStyledRuns(block.runs, block.text, `${keyPrefix}-p-${idx}`)}
+        </p>
+      );
     }
   });
 
@@ -354,6 +500,7 @@ export function DocumentPreview({
   useEffect(() => {
     let active = true;
     let createdUrl: string | undefined;
+    let extraObjectUrls: string[] = [];
 
     async function load() {
       setLoading(true);
@@ -402,7 +549,11 @@ export function DocumentPreview({
         } else if (kind === 'archive') {
           try {
             const archive = await parseArchivePreview(res.buffer, filename, effectiveMime);
-            if (!active) return;
+            if (!active) {
+              archive.mediaObjectUrls?.forEach((u) => URL.revokeObjectURL(u));
+              return;
+            }
+            extraObjectUrls = archive.mediaObjectUrls ?? [];
             setPayload({ kind: 'archive', archive, sizeBytes: res.buffer.byteLength });
           } catch {
             if (!active) return;
@@ -439,6 +590,9 @@ export function DocumentPreview({
       active = false;
       if (createdUrl) {
         URL.revokeObjectURL(createdUrl);
+      }
+      for (const url of extraObjectUrls) {
+        URL.revokeObjectURL(url);
       }
     };
   }, [viewUrl, mimeType, filename]);

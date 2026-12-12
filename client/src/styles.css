@@ -1162,6 +1162,35 @@ select:focus {
   font-weight: 700;
 }
 
+.reader-table td.is-shaded {
+  background: var(--surface-muted);
+  font-weight: 600;
+}
+
+.reader-table-wrap.is-borderless {
+  border-color: transparent;
+}
+
+.reader-table.is-borderless th,
+.reader-table.is-borderless td {
+  border-color: transparent;
+  padding: 0.35rem 0.65rem;
+}
+
+.doc-embedded-img {
+  max-width: 100%;
+  height: auto;
+  max-height: 540px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+}
+
+.doc-page-break {
+  border: 0;
+  border-top: 2px dashed var(--border-strong);
+  margin: 1.5rem 0;
+}
+
 .doc-paper.is-light-paper .reader-table,
 .doc-paper.is-light-paper .reader-table th,
 .doc-paper.is-light-paper .reader-table td,
@@ -1170,7 +1199,14 @@ select:focus {
   color: #0f172a;
 }
 
-.doc-paper.is-light-paper .reader-table thead th {
+.doc-paper.is-light-paper .reader-table-wrap.is-borderless,
+.doc-paper.is-light-paper .reader-table.is-borderless th,
+.doc-paper.is-light-paper .reader-table.is-borderless td {
+  border-color: transparent;
+}
+
+.doc-paper.is-light-paper .reader-table thead th,
+.doc-paper.is-light-paper .reader-table td.is-shaded {
   background: #f1f5f9;
 }
 

@@ -7,11 +7,56 @@ export interface ArchiveEntryInfo {
   localHeaderOffset: number;
 }
 
+export type TextAlignment = 'left' | 'center' | 'right' | 'justify';
+
+export interface StyledRun {
+  text: string;
+  bold?: boolean;
+  italic?: boolean;
+  underline?: boolean;
+}
+
+export interface TableParagraph {
+  text: string;
+  align?: TextAlignment;
+  runs?: StyledRun[];
+}
+
+export interface StyledTableCell {
+  paragraphs: TableParagraph[];
+  colSpan?: number;
+  rowSpan?: number;
+  isHeader?: boolean;
+  vAlign?: 'top' | 'middle' | 'bottom';
+  shaded?: boolean;
+}
+
 export type DocumentBlock =
-  | { type: 'heading'; level: 1 | 2 | 3; text: string }
-  | { type: 'paragraph'; text: string }
-  | { type: 'list-item'; text: string }
-  | { type: 'table'; rows: string[][] };
+  | {
+      type: 'heading';
+      level: 1 | 2 | 3;
+      text: string;
+      align?: TextAlignment;
+      runs?: StyledRun[];
+    }
+  | {
+      type: 'paragraph';
+      text: string;
+      align?: TextAlignment;
+      indentPx?: number;
+      runs?: StyledRun[];
+    }
+  | { type: 'list-item'; text: string; runs?: StyledRun[] }
+  | { type: 'image'; src: string; alt: string; align?: TextAlignment }
+  | { type: 'page-break' }
+  | {
+      type: 'table';
+      rows: string[][];
+      styledRows?: StyledTableCell[][];
+      colWidthsPct?: number[];
+      borderless?: boolean;
+      hasHeaderRow?: boolean;
+    };
 
 export interface StructuredSheet {
   name: string;
@@ -31,6 +76,7 @@ export interface ArchivePreviewResult {
   sheets?: StructuredSheet[];
   slides?: StructuredSlide[];
   zipTextFiles?: Array<{ name: string; content: string }>;
+  mediaObjectUrls?: string[];
   warnings: string[];
 }
 
@@ -39,6 +85,7 @@ const CD_SIG = 0x02014b50;
 const LFH_SIG = 0x04034b50;
 const MAX_INLINE_ZIP_TEXT_FILES = 8;
 const MAX_INLINE_ZIP_TEXT_BYTES = 64 * 1024;
+const MAX_EMBEDDED_DOCX_IMAGES = 30;
 
 /**
  * Decodes raw bytes with UTF-8 / UTF-16LE / UTF-16BE BOM detection and
@@ -55,7 +102,6 @@ export function decodeTextBuffer(buffer: ArrayBuffer): string {
   } else if (bytes.length >= 3 && bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf) {
     text = new TextDecoder('utf-8', { fatal: false }).decode(bytes.subarray(3));
   } else {
-    // Detect BOM-less UTF-16LE (common in Windows exports) when many odd bytes are 0x00
     let oddZeroes = 0;
     const sampleLimit = Math.min(bytes.length, 200);
     for (let i = 1; i < sampleLimit; i += 2) {
@@ -202,7 +248,9 @@ export function parseRtfToBlocks(raw: string): DocumentBlock[] {
 }
 
 function decodeUtf8(bytes: Uint8Array): string {
-  return decodeTextBuffer(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer);
+  return decodeTextBuffer(
+    bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer
+  );
 }
 
 async function decompressEntry(
@@ -313,102 +361,478 @@ function getDirectChildrenByLocalName(parent: Element, localName: string): Eleme
   return out;
 }
 
-function readWordParagraphText(p: Element): string {
-  let out = '';
+function getAttr(el: Element | undefined | null, name: string): string | null {
+  if (!el) return null;
+  return (
+    el.getAttribute(`w:${name}`) ??
+    el.getAttribute(`r:${name}`) ??
+    el.getAttribute(name)
+  );
+}
 
-  function walk(node: Element) {
+function inferImageMime(path: string): string {
+  const ext = path.split('.').pop()?.toLowerCase() ?? '';
+  if (ext === 'png') return 'image/png';
+  if (ext === 'jpg' || ext === 'jpeg') return 'image/jpeg';
+  if (ext === 'webp') return 'image/webp';
+  if (ext === 'gif') return 'image/gif';
+  if (ext === 'bmp') return 'image/bmp';
+  return 'image/png';
+}
+
+function mergeStyledRuns(runs: StyledRun[]): StyledRun[] {
+  const merged: StyledRun[] = [];
+  for (const r of runs) {
+    if (!r.text) continue;
+    const prev = merged[merged.length - 1];
+    if (
+      prev &&
+      Boolean(prev.bold) === Boolean(r.bold) &&
+      Boolean(prev.italic) === Boolean(r.italic) &&
+      Boolean(prev.underline) === Boolean(r.underline)
+    ) {
+      prev.text += r.text;
+    } else {
+      merged.push({ ...r });
+    }
+  }
+  return merged;
+}
+
+function readWordRunStyle(r: Element): { bold: boolean; italic: boolean; underline: boolean } {
+  const rPr = getDirectChildrenByLocalName(r, 'rPr')[0];
+  if (!rPr) return { bold: false, italic: false, underline: false };
+
+  const bEl = getDirectChildrenByLocalName(rPr, 'b')[0];
+  const bVal = getAttr(bEl, 'val');
+  const bold = Boolean(bEl && bVal !== '0' && bVal !== 'false');
+
+  const iEl = getDirectChildrenByLocalName(rPr, 'i')[0];
+  const iVal = getAttr(iEl, 'val');
+  const italic = Boolean(iEl && iVal !== '0' && iVal !== 'false');
+
+  const uEl = getDirectChildrenByLocalName(rPr, 'u')[0];
+  const uVal = getAttr(uEl, 'val');
+  const underline = Boolean(uEl && uVal !== 'none');
+
+  return { bold, italic, underline };
+}
+
+function readParagraphAlignment(pPr: Element | undefined): TextAlignment | undefined {
+  if (!pPr) return undefined;
+  const jc = getDirectChildrenByLocalName(pPr, 'jc')[0];
+  const val = getAttr(jc, 'val')?.toLowerCase();
+  if (val === 'center') return 'center';
+  if (val === 'right' || val === 'end') return 'right';
+  if (val === 'both' || val === 'distribute') return 'justify';
+  if (val === 'left' || val === 'start') return 'left';
+  return undefined;
+}
+
+function readParagraphIndentPx(pPr: Element | undefined): number | undefined {
+  if (!pPr) return undefined;
+  const ind = getDirectChildrenByLocalName(pPr, 'ind')[0];
+  const leftStr = getAttr(ind, 'left') ?? getAttr(ind, 'start');
+  if (!leftStr) return undefined;
+  const twips = Number.parseInt(leftStr, 10);
+  if (!Number.isFinite(twips) || twips <= 120) return undefined;
+  // Convert twips (1440/in) to capped UI indent px so deep Word margins don't crush narrow readers
+  return Math.min(48, Math.round(twips / 30));
+}
+
+function readWordParagraphContent(
+  p: Element,
+  options?: { skipDrawings?: boolean }
+): {
+  text: string;
+  runs: StyledRun[];
+  hasPageBreak: boolean;
+  embedIds: string[];
+  txbxTexts: string[];
+} {
+  const runs: StyledRun[] = [];
+  const embedIds: string[] = [];
+  const txbxTexts: string[] = [];
+  let hasPageBreak = false;
+
+  function collectDrawingContent(drawingNode: Element) {
+    // Only inspect Choice inside nested AlternateContent, skip Fallback duplicates
+    const blips = getElementsByLocalName(drawingNode, 'blip');
+    for (const blip of blips) {
+      const rId = getAttr(blip, 'embed') ?? blip.getAttribute('r:embed');
+      if (rId && !embedIds.includes(rId)) {
+        embedIds.push(rId);
+      }
+    }
+
+    const txbxContents = getElementsByLocalName(drawingNode, 'txbxContent');
+    if (txbxContents.length > 0) {
+      const parts: string[] = [];
+      for (const txbx of txbxContents) {
+        const innerParas = getDirectChildrenByLocalName(txbx, 'p');
+        for (const innerP of innerParas) {
+          const inner = readWordParagraphContent(innerP, { skipDrawings: true });
+          const clean = inner.text.replace(/\s+/g, ' ').trim();
+          if (clean) {
+            parts.push(clean);
+          }
+        }
+      }
+      if (parts.length > 0) {
+        // Group adjacent shape runs cleanly without smashing words together
+        txbxTexts.push(parts.join(' ').replace(/\s+([,.;:!?])/g, '$1'));
+      }
+    }
+  }
+
+  function walk(node: Element, style: { bold: boolean; italic: boolean; underline: boolean }) {
     const name = node.localName;
     if (name === 'instrText' || name === 'delText' || name === 'pPr' || name === 'rPr') {
       return;
     }
+    if (name === 'AlternateContent') {
+      const choice = getDirectChildrenByLocalName(node, 'Choice')[0];
+      const fallback = getDirectChildrenByLocalName(node, 'Fallback')[0];
+      const target = choice ?? fallback;
+      if (target) walk(target, style);
+      return;
+    }
+    if (name === 'drawing' || name === 'pict') {
+      if (!options?.skipDrawings) {
+        collectDrawingContent(node);
+      }
+      return;
+    }
+    if (name === 'r') {
+      const nextStyle = readWordRunStyle(node);
+      for (let i = 0; i < node.children.length; i++) {
+        walk(node.children[i], nextStyle);
+      }
+      return;
+    }
     if (name === 't') {
-      out += node.textContent ?? '';
+      const val = node.textContent ?? '';
+      if (val) {
+        runs.push({
+          text: val,
+          ...(style.bold ? { bold: true } : {}),
+          ...(style.italic ? { italic: true } : {}),
+          ...(style.underline ? { underline: true } : {}),
+        });
+      }
       return;
     }
     if (name === 'br' || name === 'cr') {
-      out += '\n';
+      if (getAttr(node, 'type') === 'page') {
+        hasPageBreak = true;
+      } else {
+        runs.push({ text: '\n' });
+      }
       return;
     }
     if (name === 'tab') {
-      out += '  ';
+      runs.push({ text: '  ' });
       return;
     }
     for (let i = 0; i < node.children.length; i++) {
-      walk(node.children[i]);
+      walk(node.children[i], style);
     }
   }
 
-  walk(p);
-  return out.replace(/\n{3,}/g, '\n\n').trim();
+  walk(p, { bold: false, italic: false, underline: false });
+  const merged = mergeStyledRuns(runs);
+  const text = merged.map((r) => r.text).join('').replace(/\n{3,}/g, '\n\n').trim();
+  return { text, runs: merged, hasPageBreak, embedIds, txbxTexts };
 }
 
-function readWordParagraphBlock(p: Element): DocumentBlock | null {
-  const text = readWordParagraphText(p);
+function buildWordParagraphBlock(
+  p: Element,
+  content: ReturnType<typeof readWordParagraphContent>
+): DocumentBlock | null {
+  const { text, runs } = content;
   if (!text) return null;
 
   const pPr = getDirectChildrenByLocalName(p, 'pPr')[0];
   const pStyle = pPr ? getDirectChildrenByLocalName(pPr, 'pStyle')[0] : undefined;
-  const styleVal = (pStyle?.getAttribute('w:val') ?? pStyle?.getAttribute('val') ?? '').toLowerCase();
+  const styleVal = (getAttr(pStyle, 'val') ?? '').toLowerCase();
   const hasNumPr = Boolean(pPr && getDirectChildrenByLocalName(pPr, 'numPr').length > 0);
+  const align = readParagraphAlignment(pPr);
+  const indentPx = readParagraphIndentPx(pPr);
 
   if (styleVal.includes('title') || styleVal === 'heading1' || styleVal === 'heading 1') {
-    return { type: 'heading', level: 1, text };
+    return { type: 'heading', level: 1, text, align, runs };
   }
   if (styleVal === 'heading2' || styleVal === 'heading 2' || styleVal.includes('subtitle')) {
-    return { type: 'heading', level: 2, text };
+    return { type: 'heading', level: 2, text, align, runs };
   }
-  if (styleVal.startsWith('heading') || styleVal.startsWith('h')) {
-    return { type: 'heading', level: 3, text };
+  if (styleVal.startsWith('heading') || /^h[1-6]$/.test(styleVal)) {
+    return { type: 'heading', level: 3, text, align, runs };
   }
   if (hasNumPr) {
-    return { type: 'list-item', text };
+    return { type: 'list-item', text, runs };
   }
-  return { type: 'paragraph', text };
+  return { type: 'paragraph', text, align, indentPx, runs };
 }
 
-function readWordTable(tbl: Element): string[][] {
-  const rows: string[][] = [];
+function readWordParagraphText(p: Element): string {
+  return readWordParagraphContent(p).text;
+}
+
+function isBorderNone(borderEl: Element | undefined): boolean {
+  const val = getAttr(borderEl, 'val')?.toLowerCase();
+  return val === 'nil' || val === 'none';
+}
+
+function readWordTableBlock(tbl: Element): DocumentBlock | null {
+  const tblPr = getDirectChildrenByLocalName(tbl, 'tblPr')[0];
+  const tblBorders = tblPr ? getDirectChildrenByLocalName(tblPr, 'tblBorders')[0] : undefined;
+
+  const gridCols = getDirectChildrenByLocalName(tbl, 'tblGrid')[0];
+  const gridColWidths = gridCols
+    ? getDirectChildrenByLocalName(gridCols, 'gridCol')
+        .map((c) => Number.parseInt(getAttr(c, 'w') ?? '0', 10))
+        .filter((n) => Number.isFinite(n) && n > 0)
+    : [];
+  const totalGridW = gridColWidths.reduce((s, n) => s + n, 0);
+  const colWidthsPct =
+    totalGridW > 0 && gridColWidths.length > 0
+      ? gridColWidths.map((w) => Math.max(8, Math.round((w / totalGridW) * 1000) / 10))
+      : undefined;
+
   const trs = getDirectChildrenByLocalName(tbl, 'tr');
-  for (const tr of trs) {
-    const rowCells: string[] = [];
+  const styledRows: StyledTableCell[][] = [];
+  const plainRows: string[][] = [];
+  let nilBorderCells = 0;
+  let totalCells = 0;
+
+  // Track active vMerge cells by logical grid column index
+  const activeVMerge = new Map<number, StyledTableCell>();
+
+  for (let rIdx = 0; rIdx < trs.length; rIdx++) {
+    const tr = trs[rIdx];
+    const rowStyled: StyledTableCell[] = [];
+    const rowPlain: string[] = [];
     const tcs = getDirectChildrenByLocalName(tr, 'tc');
+    let colCursor = 0;
+
     for (const tc of tcs) {
-      const cellParagraphs = getDirectChildrenByLocalName(tc, 'p')
-        .map((p) => readWordParagraphText(p))
-        .filter(Boolean);
-      rowCells.push(cellParagraphs.join('\n'));
+      totalCells++;
+      const tcPr = getDirectChildrenByLocalName(tc, 'tcPr')[0];
+      const gridSpanEl = tcPr ? getDirectChildrenByLocalName(tcPr, 'gridSpan')[0] : undefined;
+      const colSpanVal = Number.parseInt(getAttr(gridSpanEl, 'val') ?? '1', 10);
+      const colSpan = Number.isFinite(colSpanVal) && colSpanVal > 1 ? colSpanVal : 1;
+
+      const vMergeEl = tcPr ? getDirectChildrenByLocalName(tcPr, 'vMerge')[0] : undefined;
+      const vMergeVal = getAttr(vMergeEl, 'val')?.toLowerCase();
+      const isVMergeContinue = Boolean(vMergeEl && vMergeVal !== 'restart');
+
+      if (isVMergeContinue) {
+        const master = activeVMerge.get(colCursor);
+        if (master) {
+          master.rowSpan = (master.rowSpan ?? 1) + 1;
+          rowPlain.push('');
+          colCursor += colSpan;
+          continue;
+        }
+      }
+
+      const tcBorders = tcPr ? getDirectChildrenByLocalName(tcPr, 'tcBorders')[0] : undefined;
+      if (tcBorders) {
+        const topNil = isBorderNone(getDirectChildrenByLocalName(tcBorders, 'top')[0]);
+        const botNil = isBorderNone(getDirectChildrenByLocalName(tcBorders, 'bottom')[0]);
+        const leftNil = isBorderNone(getDirectChildrenByLocalName(tcBorders, 'left')[0]);
+        const rightNil = isBorderNone(getDirectChildrenByLocalName(tcBorders, 'right')[0]);
+        if (topNil && botNil && leftNil && rightNil) {
+          nilBorderCells++;
+        }
+      } else if (tblBorders) {
+        const insideH = getDirectChildrenByLocalName(tblBorders, 'insideH')[0];
+        const top = getDirectChildrenByLocalName(tblBorders, 'top')[0];
+        if (isBorderNone(insideH) && isBorderNone(top)) {
+          nilBorderCells++;
+        }
+      }
+
+      const shdEl = tcPr ? getDirectChildrenByLocalName(tcPr, 'shd')[0] : undefined;
+      const fill = getAttr(shdEl, 'fill')?.toLowerCase();
+      const shaded = Boolean(fill && fill !== 'auto' && fill !== 'ffffff');
+
+      const vAlignEl = tcPr ? getDirectChildrenByLocalName(tcPr, 'vAlign')[0] : undefined;
+      const vAlignRaw = getAttr(vAlignEl, 'val')?.toLowerCase();
+      const vAlign: 'top' | 'middle' | 'bottom' | undefined =
+        vAlignRaw === 'center' ? 'middle' : vAlignRaw === 'bottom' ? 'bottom' : undefined;
+
+      const paragraphs: TableParagraph[] = [];
+      for (const p of getDirectChildrenByLocalName(tc, 'p')) {
+        const pContent = readWordParagraphContent(p);
+        if (!pContent.text) continue;
+        const pPr = getDirectChildrenByLocalName(p, 'pPr')[0];
+        paragraphs.push({
+          text: pContent.text,
+          align: readParagraphAlignment(pPr),
+          runs: pContent.runs,
+        });
+      }
+
+      const cellObj: StyledTableCell = {
+        paragraphs,
+        ...(colSpan > 1 ? { colSpan } : {}),
+        ...(vAlign ? { vAlign } : {}),
+        ...(shaded ? { shaded: true } : {}),
+      };
+
+      if (vMergeEl && vMergeVal === 'restart') {
+        cellObj.rowSpan = 1;
+        activeVMerge.set(colCursor, cellObj);
+      } else {
+        activeVMerge.delete(colCursor);
+      }
+
+      rowStyled.push(cellObj);
+      rowPlain.push(paragraphs.map((cp) => cp.text).join('\n'));
+      colCursor += colSpan;
     }
-    if (rowCells.some((c) => c !== '')) {
-      rows.push(rowCells);
+
+    if (rowPlain.some((c) => c.trim() !== '')) {
+      styledRows.push(rowStyled);
+      plainRows.push(rowPlain);
     }
   }
-  return rows;
+
+  // Skip completely empty spacer/layout tables
+  if (plainRows.length === 0) {
+    return null;
+  }
+
+  const borderless = totalCells > 0 && nilBorderCells >= totalCells * 0.75;
+  const firstRowShaded = styledRows[0]?.some((c) => c.shaded) ?? false;
+  const firstRowAllBold =
+    (styledRows[0]?.length ?? 0) > 0 &&
+    styledRows[0].every(
+      (c) =>
+        c.paragraphs.length > 0 &&
+        c.paragraphs.every((p) => p.runs?.every((r) => !r.text.trim() || r.bold))
+    );
+  const hasHeaderRow = !borderless && (firstRowShaded || firstRowAllBold || styledRows.length > 1);
+
+  if (hasHeaderRow && styledRows[0]) {
+    styledRows[0].forEach((c) => {
+      c.isHeader = true;
+    });
+  }
+
+  return {
+    type: 'table',
+    rows: plainRows,
+    styledRows,
+    colWidthsPct,
+    borderless,
+    hasHeaderRow,
+  };
 }
 
-function extractDocxBlocks(xmlText: string): DocumentBlock[] {
+function parseDocumentRels(xmlText: string): Map<string, string> {
+  const doc = new DOMParser().parseFromString(xmlText, 'application/xml');
+  const map = new Map<string, string>();
+  for (const rel of getElementsByLocalName(doc, 'Relationship')) {
+    const id = rel.getAttribute('Id');
+    const target = rel.getAttribute('Target');
+    if (id && target) {
+      const normalized = target.startsWith('word/') ? target : `word/${target.replace(/^\/+/, '')}`;
+      map.set(id, normalized);
+    }
+  }
+  return map;
+}
+
+async function extractDocxBlocks(
+  xmlText: string,
+  relsMap: Map<string, string>,
+  bytes: Uint8Array,
+  entriesByName: Map<string, ArchiveEntryInfo>
+): Promise<{ blocks: DocumentBlock[]; mediaObjectUrls: string[] }> {
   const doc = new DOMParser().parseFromString(xmlText, 'application/xml');
   const body = getElementsByLocalName(doc, 'body')[0] ?? doc.documentElement;
-  if (!body) return [];
+  if (!body) return { blocks: [], mediaObjectUrls: [] };
+
+  const mediaUrlByRId = new Map<string, string>();
+  const mediaObjectUrls: string[] = [];
+
+  async function resolveMediaUrl(rId: string): Promise<string | null> {
+    if (mediaUrlByRId.has(rId)) {
+      return mediaUrlByRId.get(rId)!;
+    }
+    if (mediaObjectUrls.length >= MAX_EMBEDDED_DOCX_IMAGES) {
+      return null;
+    }
+    const target = relsMap.get(rId);
+    if (!target) return null;
+    const entry = entriesByName.get(target);
+    if (!entry) return null;
+    const raw = await decompressEntry(bytes, entry);
+    if (!raw) return null;
+    const slice = raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength) as ArrayBuffer;
+    const url = URL.createObjectURL(new Blob([slice], { type: inferImageMime(target) }));
+    mediaUrlByRId.set(rId, url);
+    mediaObjectUrls.push(url);
+    return url;
+  }
 
   const blocks: DocumentBlock[] = [];
   for (let i = 0; i < body.children.length; i++) {
     const child = body.children[i];
     if (child.localName === 'p') {
-      const block = readWordParagraphBlock(child);
-      if (block) blocks.push(block);
-    } else if (child.localName === 'tbl') {
-      const rows = readWordTable(child);
-      if (rows.length > 0) {
-        blocks.push({ type: 'table', rows });
+      const pContent = readWordParagraphContent(child);
+      const pPr = getDirectChildrenByLocalName(child, 'pPr')[0];
+      const align = readParagraphAlignment(pPr);
+
+      for (const rId of pContent.embedIds) {
+        const src = await resolveMediaUrl(rId);
+        if (src) {
+          blocks.push({
+            type: 'image',
+            src,
+            alt: relsMap.get(rId)?.split('/').pop() ?? 'Embedded document image',
+            align: align ?? 'center',
+          });
+        }
       }
+
+      if (pContent.txbxTexts.length > 0) {
+        for (const tText of pContent.txbxTexts) {
+          blocks.push({
+            type: 'paragraph',
+            text: tText,
+            align: align ?? 'center',
+            runs: [{ text: tText, bold: true }],
+          });
+        }
+      }
+
+      const block = buildWordParagraphBlock(child, pContent);
+      if (block) blocks.push(block);
+
+      if (pContent.hasPageBreak && blocks.length > 0 && blocks[blocks.length - 1].type !== 'page-break') {
+        blocks.push({ type: 'page-break' });
+      }
+    } else if (child.localName === 'tbl') {
+      const tblBlock = readWordTableBlock(child);
+      if (tblBlock) blocks.push(tblBlock);
     } else if (child.localName === 'sdt') {
       for (const p of getElementsByLocalName(child, 'p')) {
-        const block = readWordParagraphBlock(p);
+        const pContent = readWordParagraphContent(p);
+        const block = buildWordParagraphBlock(p, pContent);
         if (block) blocks.push(block);
       }
     }
   }
-  return blocks;
+
+  // Trim trailing page break if present
+  while (blocks.length > 0 && blocks[blocks.length - 1].type === 'page-break') {
+    blocks.pop();
+  }
+
+  return { blocks, mediaObjectUrls };
 }
 
 function readOdtInlineText(el: Element): string {
@@ -420,7 +844,10 @@ function readOdtInlineText(el: Element): string {
     } else if (node.nodeType === 1) {
       const child = node as Element;
       if (child.localName === 's') {
-        const count = Number.parseInt(child.getAttribute('text:c') ?? child.getAttribute('c') ?? '1', 10);
+        const count = Number.parseInt(
+          child.getAttribute('text:c') ?? child.getAttribute('c') ?? '1',
+          10
+        );
         out += ' '.repeat(Number.isFinite(count) && count > 0 ? count : 1);
       } else if (child.localName === 'tab') {
         out += '  ';
@@ -583,6 +1010,8 @@ function blocksToPlainText(blocks: DocumentBlock[]): string {
       if (b.type === 'heading') return b.text;
       if (b.type === 'list-item') return `• ${b.text}`;
       if (b.type === 'table') return b.rows.map((r) => r.join('  |  ')).join('\n');
+      if (b.type === 'image') return `[Embedded image: ${b.alt}]`;
+      if (b.type === 'page-break') return '---';
       return b.text;
     })
     .join('\n\n');
@@ -642,13 +1071,24 @@ export async function parseArchivePreview(
   let sheets: StructuredSheet[] | undefined;
   let slides: StructuredSlide[] | undefined;
   let zipTextFiles: Array<{ name: string; content: string }> | undefined;
+  let mediaObjectUrls: string[] | undefined;
 
   if (format === 'docx') {
     const docEntry = byName.get('word/document.xml');
     if (docEntry) {
+      let relsMap = new Map<string, string>();
+      const relsEntry = byName.get('word/_rels/document.xml.rels');
+      if (relsEntry) {
+        const relsRaw = await decompressEntry(bytes, relsEntry);
+        if (relsRaw) {
+          relsMap = parseDocumentRels(decodeUtf8(relsRaw));
+        }
+      }
       const raw = await decompressEntry(bytes, docEntry);
       if (raw) {
-        blocks = extractDocxBlocks(decodeUtf8(raw));
+        const parsed = await extractDocxBlocks(decodeUtf8(raw), relsMap, bytes, byName);
+        blocks = parsed.blocks;
+        mediaObjectUrls = parsed.mediaObjectUrls;
         extractedText = blocksToPlainText(blocks);
       } else {
         warnings.push('Could not decompress Word document body in this browser.');
@@ -723,5 +1163,5 @@ export async function parseArchivePreview(
     extractedText = sections.join('\n\n');
   }
 
-  return { format, entries, extractedText, blocks, sheets, slides, zipTextFiles, warnings };
+  return { format, entries, extractedText, blocks, sheets, slides, zipTextFiles, mediaObjectUrls, warnings };
 }
