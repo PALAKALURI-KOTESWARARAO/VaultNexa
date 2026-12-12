@@ -940,12 +940,13 @@ select:focus {
 }
 
 .actions-cell {
-  display: flex;
-  justify-content: flex-end;
-  align-items: center;
-  gap: 0.4rem;
-  flex-wrap: nowrap;
+  text-align: right;
   white-space: nowrap;
+  vertical-align: middle;
+}
+
+.actions-cell > * + * {
+  margin-left: 0.4rem;
 }
 
 /* ---------- Document Detail & Preview ---------- */
